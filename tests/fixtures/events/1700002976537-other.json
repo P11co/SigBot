@@ -1,0 +1,22 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "receiptMessage": {
+      "isDelivery": true,
+      "isRead": false,
+      "isViewed": false,
+      "timestamps": [
+        1700002979862
+      ],
+      "when": 1700002976537
+    },
+    "serverDeliveredTimestamp": 1700002981392,
+    "serverReceivedTimestamp": 1700002981192,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700002976537
+  }
+}

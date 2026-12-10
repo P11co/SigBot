@@ -1,0 +1,74 @@
+services:
+  signal-api:
+    # Pin to a release tag from https://hub.docker.com/r/bbernhard/signal-cli-rest-api/tags
+    # (one that's at least two weeks old). Update regularly — old signal-cli versions stop working.
+    image: bbernhard/signal-cli-rest-api:0.102
+    environment:
+      - MODE=json-rpc
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./signal-data:/home/.local/share/signal-cli
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  bot:
+    build: .
+    profiles: ["bot"]   # dev: run the bot with `uv run`; deploy: `docker compose --profile bot up -d`
+    # The user the bot runs as; it must own data/ and memory/. Set PUID/PGID in .env to your own
+    # `id -u` / `id -g` if they aren't 1000.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    env_file: .env
+    environment:
+      - SIGNAL_API_URL=http://signal-api:8080
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./persona.md:/app/persona.md:ro
+      - ./data:/app/data
+      - ./memory:/app/memory
+      # Sticker packs signal-cli downloads (emoji/title hints), used when sticker_packs_dir is "/stickers".
+      # Create the folder before the first `up`, or Docker creates it owned by root.
+      - ./signal-data/stickers:/stickers:ro
+    depends_on:
+      signal-api:
+        condition: service_healthy   # start only once signal-api answers, so member discovery works
+    restart: unless-stopped
+    # Hardening: nothing writable except data/ and memory/; no privileges at all.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+  thinker:
+    # Antigravity CLI behind a tiny HTTP server, for sigbot's think_hard tool (thinker/server.py).
+    # Holds only agy and its login — no sigbot data, keys or Signal. First-time login (prints a link):
+    #   docker compose --profile thinker run --rm -it thinker agy
+    build: ./thinker
+    profiles: ["thinker"]   # opt-in: think_hard needs a Google login — see docs/setup.md
+    environment:
+      # Antigravity model used when the bot names none (think_models empty).
+      - THINK_MODEL=gemini-3.8-flash-medium
+      # Seconds one answer may take (default 180); keep it under the bot's 240 s wait.
+      - THINK_TIMEOUT=180
+    volumes:
+      - thinker-home:/home/thinker
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    logging: *logging
+
+volumes:
+  thinker-home:

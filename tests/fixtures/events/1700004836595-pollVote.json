@@ -1,0 +1,37 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "pollVote": {
+        "author": "<phone-1>",
+        "authorNumber": "<phone-1>",
+        "authorUuid": "uuid-2",
+        "optionIndexes": [],
+        "targetSentTimestamp": 1700003012384,
+        "voteCount": 2
+      },
+      "timestamp": 1700004836595,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700004841333,
+    "serverReceivedTimestamp": 1700004841296,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700004836595
+  }
+}

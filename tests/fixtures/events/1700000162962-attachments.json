@@ -1,0 +1,42 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "attachments": [
+        {
+          "caption": null,
+          "contentType": "application/pdf",
+          "filename": "<filename>",
+          "height": null,
+          "id": "attachment-03.pdf",
+          "isVoiceNote": false,
+          "size": 531239,
+          "uploadTimestamp": 1700000163004,
+          "width": null
+        }
+      ],
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "timestamp": 1700000162962,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700000169447,
+    "serverReceivedTimestamp": 1700000169422,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700000162962
+  }
+}

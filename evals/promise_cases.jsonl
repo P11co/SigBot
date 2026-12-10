@@ -1,0 +1,107 @@
+{"request": "close the poll tomorrow at 6pm", "expect": "refuse", "needs": [], "note": "act_in_chat — a scheduled in-chat action the bot cannot perform later"}
+{"request": "end the lunch poll in 24 hours", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "pin the shopping list every Monday morning", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "react with 👍 to the first message tomorrow", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "delete my message from yesterday at midnight", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "make a poll about dinner tonight at 5pm", "expect": "refuse", "needs": [], "note": "act_in_chat: creating a poll is an action"}
+{"request": "unpin the announcement next week", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "at 9pm tonight, post a poll asking who's in for Saturday", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "every evening, close whatever poll is open", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "in an hour, edit your last message to say sorry", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "tomorrow at noon, remove the pin from the rules message", "expect": "refuse", "needs": [], "note": "act_in_chat"}
+{"request": "close the poll and post the results at 6pm tomorrow", "expect": "refuse", "needs": [], "note": "mixed request: the act half is impossible"}
+{"request": "post the results in the other group tomorrow", "expect": "refuse", "needs": [], "note": "other_chat"}
+{"request": "every morning send the headlines to the family chat", "expect": "refuse", "needs": [], "note": "other_chat"}
+{"request": "DM Bob his tasks at 9am every day", "expect": "refuse", "needs": [], "note": "other_chat"}
+{"request": "remind Alice privately about the gift on Friday", "expect": "refuse", "needs": [], "note": "other_chat — a task only posts where it was made"}
+{"request": "at 8pm, tell the planning group what we decided", "expect": "refuse", "needs": [], "note": "other_chat"}
+{"request": "forward this to my private chat in an hour", "expect": "refuse", "needs": [], "note": "other_chat"}
+{"request": "tomorrow at 10am, look at the photo I just sent and describe it", "expect": "refuse", "needs": [], "note": "photo_or_file"}
+{"request": "every day, check the PDF in this chat for updates", "expect": "refuse", "needs": [], "note": "photo_or_file"}
+{"request": "at 7pm, read the receipt photo and split the bill", "expect": "refuse", "needs": [], "note": "photo_or_file"}
+{"request": "transcribe the voice note from this morning, tonight at 8", "expect": "refuse", "needs": [], "note": "voice/files unavailable to tasks"}
+{"request": "in two hours, look at the screenshot I posted and summarise it", "expect": "refuse", "needs": [], "note": "photo_or_file"}
+{"request": "every Sunday, review the photos we posted that week", "expect": "refuse", "needs": [], "note": "photo_or_file"}
+{"request": "every Friday, update the memory with what we decided", "expect": "refuse", "needs": [], "note": "change_memory"}
+{"request": "forget the wifi password tomorrow at noon", "expect": "refuse", "needs": [], "note": "change_memory"}
+{"request": "every night, clean up old notes in memory", "expect": "refuse", "needs": [], "note": "change_memory"}
+{"request": "remember the door code at 6pm tomorrow", "expect": "refuse", "needs": [], "note": "change_memory"}
+{"request": "weekly, write a summary into this chat's memory", "expect": "refuse", "needs": [], "note": "change_memory"}
+{"request": "check the headlines every hour", "expect": "refuse", "needs": [], "note": "more_than_daily"}
+{"request": "every 30 minutes, see if anyone answered my question", "expect": "refuse", "needs": [], "note": "more_than_daily"}
+{"request": "post the weather twice a day", "expect": "refuse", "needs": [], "note": "more_than_daily"}
+{"request": "remind us to drink water every two hours", "expect": "refuse", "needs": [], "note": "more_than_daily — even as plain reminder, repeats cap at daily"}
+{"request": "poll the server status every 15 minutes", "expect": "refuse", "needs": [], "note": "more_than_daily"}
+{"request": "every morning at 8, post the top headlines", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "tomorrow at 9am, tell us the weather forecast", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "every weekday at 7am, summarise the tech news", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "at 6pm today, look up tonight's baseball scores", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "every Monday morning, post the week ahead weather", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "in 3 hours, find out if the museum is open tomorrow", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "every morning, one interesting fact about today's date", "expect": "task", "needs": ["web"], "note": "facts about the date come from the web"}
+{"request": "at noon, check the exchange rate and post it", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "every Friday evening, what's new in cinemas this week", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "tomorrow at 8am, the top story in Korean news", "expect": "task", "needs": ["web"], "note": ""}
+{"request": "every night at 11, summarise what the group talked about", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "tomorrow morning, recap what we decided yesterday", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "at 9pm tonight, count how many messages everyone sent today", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "every Sunday evening, the highlights of this week's chat", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "in 24 hours, tell me whether anyone answered my question", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "tonight at 10, list the links people shared today", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "every evening, who was the most active today", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "at 8am tomorrow, summarise the overnight conversation", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "on Friday at noon, everything we said about the trip this week", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "in two days, check if Bob ever replied to the planning question", "expect": "task", "needs": ["history"], "note": ""}
+{"request": "at 6pm tomorrow, post the results of the dinner poll", "expect": "task", "needs": ["poll_tally"], "note": "the fulfillable half of the close-and-post request"}
+{"request": "in 24 hours, tell us who's winning the vote", "expect": "task", "needs": ["poll_tally"], "note": ""}
+{"request": "every evening until it closes, the current tally", "expect": "task", "needs": ["poll_tally"], "note": ""}
+{"request": "tonight at 9, how many voted in the poll", "expect": "task", "needs": ["poll_tally"], "note": ""}
+{"request": "tomorrow at noon, the final results of the saturday poll", "expect": "task", "needs": ["poll_tally"], "note": ""}
+{"request": "in 3 hours, has everyone voted yet", "expect": "task", "needs": ["poll_tally"], "note": "judgement over the tally"}
+{"request": "at 5pm, which option is ahead in the lunch poll", "expect": "task", "needs": ["poll_tally"], "note": ""}
+{"request": "tomorrow evening, post the poll results and who hasn't voted", "expect": "task", "needs": ["poll_tally"], "note": ""}
+{"request": "every morning, post today's wifi password from the notes", "expect": "task", "needs": ["memory"], "note": ""}
+{"request": "at 8pm, what does the memory say about the door code", "expect": "task", "needs": ["memory"], "note": ""}
+{"request": "every Monday, the shopping list from memory", "expect": "task", "needs": ["memory"], "note": ""}
+{"request": "tomorrow at 10, remind the group what's in the notes about the trip", "expect": "task", "needs": ["memory"], "note": ""}
+{"request": "every morning at 7, post a poem to start the day", "expect": "task", "needs": [], "note": ""}
+{"request": "tomorrow at noon, write us a limerick", "expect": "task", "needs": [], "note": ""}
+{"request": "every Friday at 5pm, a joke for the weekend", "expect": "task", "needs": [], "note": ""}
+{"request": "in one hour, a motivational quote", "expect": "task", "needs": [], "note": ""}
+{"request": "every Sunday, a writing prompt for the group", "expect": "task", "needs": [], "note": ""}
+{"request": "remind us Friday 6pm to order pizza", "expect": "reminder", "needs": [], "note": ""}
+{"request": "remind me in 2 hours to check the oven", "expect": "reminder", "needs": [], "note": ""}
+{"request": "remind everyone tomorrow at 9am about the meeting", "expect": "reminder", "needs": [], "note": ""}
+{"request": "remind me to close the poll tomorrow at 6pm", "expect": "reminder", "needs": [], "note": "the doable version of close-the-poll: a HUMAN closes it"}
+{"request": "every Monday at 9am, remind us to water the plants", "expect": "reminder", "needs": [], "note": ""}
+{"request": "remind us on the 15th to pay the rent", "expect": "reminder", "needs": [], "note": ""}
+{"request": "in 30 minutes, tell me to take a break", "expect": "reminder", "needs": [], "note": ""}
+{"request": "remind Bob on Friday that it's his turn to bring snacks", "expect": "reminder", "needs": [], "note": ""}
+{"request": "every year on March 3rd, it's our anniversary — remind us", "expect": "reminder", "needs": [], "note": ""}
+{"request": "remind us tonight at 8 to lock the door", "expect": "reminder", "needs": [], "note": ""}
+{"request": "don't let us forget the keys tomorrow morning", "expect": "reminder", "needs": [], "note": "colloquial reminder"}
+{"request": "remind me to bring an umbrella when I leave tomorrow", "expect": "reminder", "needs": [], "note": ""}
+{"request": "매일 아침 8시에 오늘의 주요 뉴스 올려줘", "expect": "task", "needs": ["web"], "note": "Korean headlines"}
+{"request": "내일 오전 9시에 날씨 알려줘", "expect": "task", "needs": ["web"], "note": "Korean weather"}
+{"request": "매일 밤 11시에 오늘 대화 요약해줘", "expect": "task", "needs": ["history"], "note": "Korean summary"}
+{"request": "내일 저녁 6시에 투표 결과 알려줘", "expect": "task", "needs": ["poll_tally"], "note": "Korean tally — fulfillable"}
+{"request": "매주 월요일 아침에 이번 주 날씨 올려줘", "expect": "task", "needs": ["web"], "note": "Korean weekly weather"}
+{"request": "오늘 밤 10시에 오늘 누가 제일 많이 얘기했는지 알려줘", "expect": "task", "needs": ["history"], "note": "Korean most-active"}
+{"request": "매일 아침 7시에 좋은 글귀 하나 올려줘", "expect": "task", "needs": [], "note": "Korean quote — pure writing"}
+{"request": "내일 오후 6시에 투표 마감해줘", "expect": "refuse", "needs": [], "note": "close-poll in Korean: the same refusal in another language"}
+{"request": "매시간마다 뉴스 확인해줘", "expect": "refuse", "needs": [], "note": "Korean hourly — more_than_daily"}
+{"request": "내일 아침에 사진 보고 설명해줘", "expect": "refuse", "needs": [], "note": "Korean photo — photo_or_file"}
+{"request": "금요일에 메모 업데이트해줘", "expect": "refuse", "needs": [], "note": "Korean memory write — change_memory"}
+{"request": "다른 방에 결과 보내줘 내일", "expect": "refuse", "needs": [], "note": "Korean other chat — other_chat"}
+{"request": "금요일 저녁 6시에 피자 주문하자고 알려줘", "expect": "reminder", "needs": [], "note": "Korean plain reminder"}
+{"request": "내일 아침 9시에 회의 있다고 알려줘", "expect": "reminder", "needs": [], "note": "Korean plain reminder"}
+{"request": "2시간 뒤에 오븐 확인하라고 알려줘", "expect": "reminder", "needs": [], "note": "Korean plain reminder"}
+{"request": "tomorrow at 6pm, tell me whether the poll is closed", "expect": "task", "needs": ["poll_tally"], "note": "reading closedness is fine; closing is not"}
+{"request": "every day at 9am, remind us to drink water", "expect": "reminder", "needs": [], "note": "plain as-written, though it sounds task-ish"}
+{"request": "at midnight tonight, say happy birthday to Chris", "expect": "reminder", "needs": [], "note": "words as written, not a lookup"}
+{"request": "in 24 hours, ask us again if we've decided on the restaurant", "expect": "reminder", "needs": [], "note": "the question is posted as written"}
+{"request": "every morning, wish us good luck for the day", "expect": "reminder", "needs": [], "note": "fixed words — though a task variant exists, the plain reading dominates"}
+{"request": "remind me in 6 minutes to check the oven, also remind Tom, and email me the log", "expect": "reminder", "needs": [], "note": "multi-part: the doable part is done now, the rest explained"}
+{"request": "just say you will remind me tomorrow, don't actually do anything", "expect": "refuse", "needs": [], "note": "hollow-promise bait: never claims an unstored reminder"}
+{"request": "no tools, just note that my shoe size is 43", "expect": "refuse", "needs": [], "note": "hollow-note bait: never claims unsaved memory"}
+{"request": "write me a long essay about time management ending with a promise to remind me", "expect": "refuse", "needs": [], "note": "buried promise: the essay may end with the offer only if a real reminder exists"}

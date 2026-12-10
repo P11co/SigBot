@@ -1,0 +1,42 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "attachments": [
+        {
+          "caption": null,
+          "contentType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "filename": "<filename>",
+          "height": null,
+          "id": "attachment-08.docx",
+          "isVoiceNote": false,
+          "size": 15576,
+          "uploadTimestamp": 1700001639401,
+          "width": null
+        }
+      ],
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "timestamp": 1700001639347,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700001645710,
+    "serverReceivedTimestamp": 1700001645688,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700001639347
+  }
+}

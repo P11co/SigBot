@@ -1,0 +1,53 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "attachments": [
+        {
+          "caption": null,
+          "contentType": "video/mp4",
+          "filename": null,
+          "height": 480,
+          "id": "attachment-04.mp4",
+          "isVoiceNote": false,
+          "size": 17810513,
+          "uploadTimestamp": 1700000852345,
+          "width": 720
+        },
+        {
+          "caption": null,
+          "contentType": "video/mp4",
+          "filename": null,
+          "height": 360,
+          "id": "attachment-05.mp4",
+          "isVoiceNote": false,
+          "size": 11628270,
+          "uploadTimestamp": 1700000854934,
+          "width": 640
+        }
+      ],
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "timestamp": 1700000844144,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700000898172,
+    "serverReceivedTimestamp": 1700000898138,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700000844144
+  }
+}

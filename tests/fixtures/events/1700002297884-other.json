@@ -1,0 +1,56 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "contacts": [
+        {
+          "avatar": {
+            "attachment": {
+              "caption": null,
+              "contentType": "image/png",
+              "filename": null,
+              "height": null,
+              "id": "attachment-13.png",
+              "isVoiceNote": false,
+              "size": 14969,
+              "uploadTimestamp": 1700002297914,
+              "width": null
+            },
+            "isProfile": true
+          },
+          "name": {
+            "family": null,
+            "given": "<redacted>",
+            "middle": null,
+            "nickname": null,
+            "prefix": null,
+            "suffix": null
+          },
+          "organization": null
+        }
+      ],
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "timestamp": 1700002297884,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700002304552,
+    "serverReceivedTimestamp": 1700002304522,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700002297884
+  }
+}

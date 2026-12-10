@@ -1,0 +1,29 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": "<text 5 chars>",
+      "timestamp": 1700002393282,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700002398103,
+    "serverReceivedTimestamp": 1700002397997,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700002393282
+  }
+}

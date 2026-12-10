@@ -1,0 +1,33 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "sticker": {
+        "packId": "<redacted>",
+        "stickerId": 14
+      },
+      "timestamp": 1700000055077,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700000061252,
+    "serverReceivedTimestamp": 1700000061218,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700000055077
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "attachments": [
+        {
+          "caption": null,
+          "contentType": "audio/mpeg",
+          "filename": "<filename>",
+          "height": null,
+          "id": "attachment-09.mp3",
+          "isVoiceNote": false,
+          "size": 1527096,
+          "uploadTimestamp": 1700001659384,
+          "width": null
+        }
+      ],
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "timestamp": 1700001659333,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700001667485,
+    "serverReceivedTimestamp": 1700001667461,
+    "source": "uuid-1",
+    "sourceDevice": 2,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700001659333
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "attachments": [
+        {
+          "caption": null,
+          "contentType": "audio/aac",
+          "filename": "<filename>",
+          "height": null,
+          "id": "attachment-16.m4a",
+          "isVoiceNote": true,
+          "size": 39267,
+          "uploadTimestamp": 1700004894393,
+          "width": null
+        }
+      ],
+      "expiresInSeconds": 0,
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "timestamp": 1700004893962,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700004820936,
+    "serverReceivedTimestamp": 1700004820916,
+    "source": "uuid-1",
+    "sourceDevice": 1,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700004893962
+  }
+}

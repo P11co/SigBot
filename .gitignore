@@ -1,0 +1,20 @@
+# secrets & runtime state
+.env
+signal-data/
+data/
+memory/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# os
+.DS_Store
+
+config.yaml
+
+# pytest-textual-snapshot writes this on a failed snapshot
+snapshot_report.html

@@ -1,0 +1,42 @@
+{
+  "account": "<phone-1>",
+  "envelope": {
+    "dataMessage": {
+      "attachments": [
+        {
+          "caption": null,
+          "contentType": "image/jpeg",
+          "filename": "<filename>",
+          "height": 841,
+          "id": "attachment-12.jpg",
+          "isVoiceNote": false,
+          "size": 236066,
+          "uploadTimestamp": 1700001964346,
+          "width": 675
+        }
+      ],
+      "expiresInSeconds": 0,
+      "groupInfo": {
+        "groupId": "group-1",
+        "groupName": "<redacted>",
+        "revision": 0,
+        "type": "DELIVER"
+      },
+      "hasProfileKey": true,
+      "isEndSession": false,
+      "isExpirationUpdate": false,
+      "isProfileKeyUpdate": false,
+      "message": null,
+      "timestamp": 1700001964047,
+      "viewOnce": false
+    },
+    "serverDeliveredTimestamp": 1700001890870,
+    "serverReceivedTimestamp": 1700001890855,
+    "source": "uuid-1",
+    "sourceDevice": 1,
+    "sourceName": "<name>",
+    "sourceNumber": null,
+    "sourceUuid": "uuid-1",
+    "timestamp": 1700001964047
+  }
+}

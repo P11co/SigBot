@@ -1,0 +1,162 @@
+# sigbot configuration. Two kinds of keys live here:
+#
+# - Deploy-time keys, read on every start: bot_name, timezone, db_path, persona_path, providers,
+#   members, memory_dir, watchdog_heartbeat, sticker_packs_dir. Edit them here and restart.
+#   (persona_path is the exception: its file is read on the first start only, to seed the persona.
+#   timezone may stay empty here: `sigbot setup` asks for it and saves it in the database.)
+# - Every other key is a runtime setting: its value here is copied into the database on the FIRST
+#   startup and ignored afterwards (the bot logs a warning for each such key it ignores). Everything
+#   a user can change while the bot runs (models, caps, gate, toggles) works this way. Change them live:
+#   in Signal, private chat:  /admin settings            (every setting with its current value)
+#                             /admin settings get <key>  (what one setting means)
+#                             /admin settings set <key> <value>
+#   where the bot runs:       sigbot config list|get|set|reset
+#                             (Docker: docker compose exec bot sigbot config list)
+# Members tune their own chat with /settings and /persona in the chat itself.
+
+# The bot's name in its replies, /help and prompts; give its Signal profile the same name.
+bot_name: sigbot
+# Groups the bot answers in, by internal_id. Being added to a group isn't enough: its id must be chosen.
+# Leave this empty and pick the groups in `sigbot setup`; a list here seeds the served groups once
+# (docs/setup.md shows where the ids come from). Afterwards: /admin settings set group_ids <id>,<id>
+group_ids: []
+# Your IANA timezone, for example Europe/Berlin (required — there is no honest default; journal and
+# reminders depend on it). Leave this empty and `sigbot setup` asks for it and saves it in the
+# database; a name here wins. https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
+timezone: ""
+# Where the database (chat log, reminders, runtime settings) lives; inside data/, which docker-compose mounts.
+db_path: data/sigbot.db
+# The bot's baseline personality, read on the first startup only to seed the persona setting;
+# afterwards /admin persona shows and edits it.
+persona_path: persona.md
+
+# Model ids as the model endpoint knows them (OpenRouter: https://openrouter.ai/models). Provider
+# catalogs change too quickly for a safe hardcoded default: leave this empty and `sigbot setup` reads
+# the endpoint's live catalog and asks you to choose. With another endpoint (for example NVIDIA NIM
+# alone), every model id in this file must be one that endpoint serves.
+model: ""  # seeds the reply model once when set here; setup normally chooses it instead
+# photo messages go here; leave empty to send photos to `model`, or use "none" to ignore photos.
+# Endpoints that don't publish model capabilities (NVIDIA NIM, for example) can't tell the bot that
+# `model` is text-only: with a text-only reply model there, set a vision model it serves, or "none".
+vision_model: ""
+
+# Extra OpenAI-compatible endpoints; a model id "<name>/…" goes there (key from .env). None unless this
+# key is set. Example — NVIDIA NIM (free tier, needs NVIDIA_API_KEY in .env); uncomment both lines:
+# providers:
+#   nim: {base_url: "https://integrate.api.nvidia.com/v1", key_env: NVIDIA_API_KEY}
+# What /model may switch a chat to (each chat picks its own; send /model in a chat to see the list).
+# Replies and photos: models with tool calling (startup warns about any that can't); [] = no choice.
+# Text-only ones are fine: startup finds them, /model marks them, and a chat on one ignores photos and says so.
+models: []  # setup puts the chosen reply model here; add alternatives afterwards if you want them
+# Models that can't see images. Found at startup from the provider's model list; list them here too in case
+# that check fails (a chat on one ignores photos and says so).
+text_only_models: []
+# think_hard hands hard questions to a stronger model and posts its answer later. [] and no THINK_URL = off.
+# An id with a slash runs in-process, no container needed: if its first segment names a configured
+# provider (e.g. nim/…) it goes there, otherwise to LLM_BASE_URL. A bare name (no slash, e.g. OpenAI's
+# gpt-…) goes to LLM_BASE_URL too, unless THINK_URL in .env names the optional thinker container (Google's
+# Antigravity CLI; needs a Google login — docs/setup.md): then bare names go there. The first entry is the default.
+think_models: []
+
+# When a model call dies mid-reply (silence, connection drop, server error), it is retried once, then the
+# loop continues with the next of these at the same point — nothing restarts. They must be tool-capable
+# above all: a weaker model that calls tools cleanly beats a stronger one that doesn't (`sigbot evals`
+# measures exactly that). Unset (the default) = [] = a dead call fails the reply.
+# A fallback served by different infrastructure also covers a provider outage, not just a dead model. To
+# add some, uncomment the key and edit the entries, e.g.:
+# fallback_models:
+#   - <another model id on LLM_BASE_URL>
+#   - nim/<a model id on NIM>      # an extra provider's model (needs its `providers` entry)
+# Seconds without a single streamed token before a call counts as dead — generation in progress streams
+# continuously, so silence means death however long the answer legitimately takes.
+llm_silence_seconds: 20
+
+# Optional name overrides: Signal UUID -> display name. Everyone else is named from their
+# Signal profile automatically (at startup, or on their first message if they join later). None unless
+# this key is set; to add some, uncomment both lines and edit:
+# members:
+#   "00000000-0000-0000-0000-000000000001": Val
+
+# Signal UUIDs allowed to use the bot in a private chat (each private chat has its own memory).
+# Leave this empty: `sigbot setup` puts you on it when you pick yourself as the operator. UUIDs
+# listed here seed the allowlist once.
+dm_allowlist: []
+
+# Who the bot DMs when it is removed from a group (the seven-day erasure notice): whoever owns the
+# host. Leave this empty for `sigbot setup` to fill in; a UUID here seeds it once.
+operator: ""
+# Your own greeting when the bot joins a group ("" = generated default). The memory-caveat lines
+# are appended either way. seeds once; /admin settings set join_notice afterwards
+join_notice: ""
+# Where removal archives (verified cold copies) go. Inside data/ it rides the docker mount and
+# scripts/backup.sh. "" = /admin archive refuses until configured.
+archive_dir: data/archive
+# signal-cli's attachments directory IF mounted into the bot container; erased with a removed chat
+# when reachable, disclosed as unreachable when not. "" = unreachable.
+attachments_dir: ""
+
+recent_context: 10      # messages of light context on every mention
+history_days: 0         # message log retention in days; 0 = keep forever
+history_search_limit: 200   # messages one search_history call may read/transcribe-scan
+point_to_scan_limit: 2000   # messages point_to_message may scan
+# Extra filler words ignored when someone asks to find a message ("find the photo where …"), next to the
+# built-in English ones. Add your chats' language's words for "find", "photo", "message" and so on.
+search_stop_words: []
+audio_lookup_transcripts: 3 # uncached audio clips transcribed as a search fallback; 0 = off
+memory_dir: memory      # per-chat memory files (one folder per chat; mounted in docker-compose)
+memory_people_in_prompt: 20  # newest people/ files injected in full; older ones stay listed/readable
+# Receive-pipeline heartbeat, rewritten as events arrive; "" = off. scripts/receive-watchdog.sh reads
+# data/heartbeat, so keep this path if you use the watchdog.
+watchdog_heartbeat: data/heartbeat
+daily_cap: 200          # bot replies per day, all chats together
+max_tool_rounds: 5
+max_searches_per_reply: 2  # more searches get "answer with what you found"
+# Web search runs on keys from .env (SEARCH_PROVIDER, SEARCH_API_KEY …) — they seed the search_provider /
+# search_api_keys runtime settings on first boot and live in the database afterwards. Provider choice is
+# yours: "tavily" or "brave". With no keys, or keys but no provider, the bot simply can't search.
+# read_link may open only URLs a human posted in the same chat. Honest limitation: the only extractor
+# implemented is Tavily's, so link reading needs search_provider "tavily" — with Brave it stays off.
+# off = no link reading; tavily = on. Cached per URL for 24 h.
+link_reader: "off"  # quoted: bare `off` is YAML boolean false
+max_links_per_reply: 3
+max_reply_tokens: 8192  # output cap per model call; reasoning models spend part of it thinking
+journal_hour: 4         # nightly journal (memory days/) at this local hour; also catches up at startup
+journal_days_back: 7    # days before today that still get a journal if they have none
+journal_pause_seconds: 5  # pause between journal days (free-tier rate limits)
+ack_seconds: 12          # send a short "on it" when a reply takes longer than this; 0 = off
+# Voice replies: a message to the bot that starts with one of voice_words ("@sigbot voice …") is answered
+# as text + audio. Add your own language's words to voice_words.
+voice_words: [voice, speak]
+# Speech models, tried in order (a chat's /model voice pick first); also the list /model voice offers.
+# They're called through LLM_BASE_URL's OpenAI-compatible /audio/speech endpoint, so that endpoint must
+# offer speech for them. Unset (the default) = [] = voice replies off. To turn them on, uncomment the key
+# and the entries you want. Examples (OpenRouter ids):
+# voice_models:
+#   - {model: "fish-audio/s2.1-pro-free:free", format: mp3}
+#   - {model: "heygen/heygen-voice-1-turbo:free", voice: noelle, format: pcm}   # needs a voice; pcm only
+voice_daily_cap: 30      # voice replies per day, all chats together
+# Hearing: voice notes/audio are converted locally to 16 kHz WAV and transcribed by these models
+# in order. Unset (the default) = [] = hearing off. To turn it on, uncomment the key and the entries you
+# want; pick models that cover the languages your chats actually speak. Examples:
+# transcribe_models:
+#   - qwen/qwen3.8-omni-flash
+#   - nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning   # needs the nim `providers` entry above
+transcribe_daily_cap: 200  # transcription attempts per day, all chats together
+voice_wake: false          # in groups, a spoken bot name at the start of a voice note counts as a mention
+voice_names: [sigbot, "sig bot"]  # unicode is fine — add the name in your own language
+voice_reply_to_voice: false  # also attach a TTS voice reply when answering a voice note
+# Sticker hints: signal-cli downloads every received sticker pack into <its config>/stickers, with a
+# manifest giving each sticker's emoji hint and the pack title. docker-compose mounts it read-only
+# at /stickers; "" = stickers show up as just [sticker].
+sticker_packs_dir: ""  # "/stickers" inside the container when the sticker mount exists
+
+# Reply gate: a reply to one of the bot's messages that doesn't @mention it is answered only when a small
+# decision model says it needs an answer (so a bare "lol" or "thanks" is skipped). Deciders need
+# OpenRouter's Decisions API: they work only when LLM_BASE_URL is OpenRouter; on any other endpoint
+# nothing is sent and every reply is answered. "" (the default) = every reply is answered, no call made.
+# A decider that can't be asked (outage, rate limit, its daily cap) fails open: the reply is answered.
+# seeds once; /admin settings set decider.reply_gate.model afterwards. /admin deciders shows the setup.
+# reply_gate_model: perplexity/pplx-decider-v1.3:free   # example: a free decider
+reply_gate_threshold: 0.5
+# The other decider, the honesty check (flags answers that promise what was never saved), is off by
+# default and has no key here: turn it on with /admin settings set decider.honesty.model and .mode.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import contextlib
 import logging
 import math
@@ -21,6 +22,10 @@ from sigbot.model_choice import (chat_models, choice, ignores_photos, offered, t
                                  thinker_configured)
 from sigbot.models import Message
 from sigbot.recurrence import MONTHS, cadence
+from sigbot.redo import (EXPIRED, GONE, OFFER_SECONDS, REDO_SEARCH_CAP, SEARCH_OFF, Offer, Verdict,
+                         offer_text, sender_ids)
+from sigbot import model_catalogue
+from sigbot.checks import model_label
 from sigbot.signal_client import SignalClient, SignalSendError, recipient_for
 from sigbot.store import Store
 from sigbot.voice import Audio, Voice, spoken_text, voice_request
@@ -55,12 +60,15 @@ def help_text(cfg, private: bool = False) -> str:
 • "summarize today" — I can read back through the chat
 • "what did I miss?" — a catch-up just for you
 • "find the photo/message where …" — I'll quote it so you can jump to it""")
+    if cfg.search_provider:
+        lines.append("• if an answer runs out of web searches, I'll offer to redo it with up to 20 — "
+                     'reply "yes" to the offer')
     if cfg.voice_models and cfg.voice_words:
         first, *others = cfg.voice_words
         also = f" (or {', '.join(others)})" if others else ""
         lines.append(f'• "@{name} {first} …"{also} — I\'ll answer with audio too')
     lines.append("""commands: /help · /version · /model (see or switch the AI models, for this chat only)
-/tasks (what's scheduled here) · /cancel <id> (cancel one) · /settings (this chat's flavor)
+/tasks (what's scheduled here) · /cancel <id> (cancel one) · /settings (tune this chat, e.g. web searches per reply)
 /usage (this month's tokens and searches, and how full my head is here)
 /persona (see or shape my personality in this chat)
 private chat only: /link · /link <group> · /unlink <group> · /model <group> (a group's models)""")
@@ -130,6 +138,8 @@ NOT_SCHEDULED = "nothing scheduled here with #{id}, send /tasks to see what is"
 
 Responder = Callable[..., Awaitable[str]]  # (msg, chat, text, batch=...) — batch is a list of (msg, chat, text)
 
+FREE_MODELS_PER_PAGE = 10
+
 MODEL_USAGE = """/model shows this chat's models and the choices
 /model <number> — replies and photos
 /model think <number> — think_hard
@@ -144,6 +154,7 @@ ACKS = {
     "catch_up": "scrolling back through the chat 📜",
     "point_to_message": "scrolling back through the chat 📜",
     "read_file": "reading the file 📄",
+    "inspect_image": "looking closer at the photo 🔍",
     "transcribe": "listening to the voice note 🎧",
     "read_link": "reading the link 🔗",
     "speak": "recording a voice note 🎙️",
@@ -282,7 +293,7 @@ class Bot:
     def __init__(
         self, cfg: Config, store: Store, signal: SignalClient, responder: Responder, links: Links | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep, voice: Voice | None = None,
-        now: Callable[[], datetime] | None = None,
+        now: Callable[[], datetime] | None = None, model_http=None, model_state=None, offers=None,
     ):
         self.cfg = cfg
         self.store = store
@@ -294,8 +305,11 @@ class Bot:
         self._learning: set[str] = set()  # groups with lazy member discovery in flight
         self._learning_tasks: set[asyncio.Task] = set()
         self.now = now or (lambda: datetime.now(ZoneInfo(cfg.timezone)))
+        self.model_http = model_http  # shared web client for the free-model catalogue; None = never refresh
+        self.model_state = model_state or model_catalogue.RefreshState()  # one fetch in flight, failures back off
+        self.offers = offers  # shared redo-offer state; None in tests of the pre-offer pipeline
 
-    async def handle(self, msg: Message, chat: str, text: str) -> None:
+    async def handle(self, msg: Message, chat: str, text: str, verdict: Verdict | None = None) -> None:
         if msg.group_id and msg.group_id not in self.cfg.group_names and msg.group_id not in self._learning:
             # a group just added to group_ids: learn its name and members now, not after a restart
             self._learning.add(msg.group_id)
@@ -303,16 +317,32 @@ class Bot:
             self._learning_tasks.add(task)
             task.add_done_callback(self._learning_tasks.discard)
         recipient = recipient_for(msg, chat)
+        if self.offers:
+            if verdict is None:
+                verdict = self.offers.classify(msg, chat, text)
+            if verdict is not None:
+                if verdict.kind == "refuse":
+                    await self.say(recipient, chat, verdict.text, quote=msg)
+                    return
+                if verdict.kind == "accept":
+                    # The sequential test/console path reaches generation through handle rather than
+                    # respond_batch. Record the decision at the same moment it is made, as the router does.
+                    self.offers.admit(chat, msg.timestamp, verdict.offer_ts or verdict.offer.offer_ts)
+                elif verdict.kind == "decline":
+                    self.offers.drop(chat)
+                    return
         command = command_of(text, self.cfg.bot_name)
         if command in ("help", "/help"):
             await self.say(recipient, chat, help_text(self.cfg, private=msg.group_id is None), quote=msg)
             return
         if command in ("version", "/version"):
-            from sigbot.version import VERSION
+            from sigbot.version import PUBLIC_BASELINE, VERSION
 
             since = STARTED.strftime("%Y-%m-%d %H:%M") + (f" {STARTED.tzname()}" if STARTED.tzname() else "")
-            await self.say(recipient, chat, f"{version_label(self.cfg.bot_name, VERSION)} — running since {since}",
-                           quote=msg)
+            label = f"{version_label(self.cfg.bot_name, VERSION)} — running since {since}"
+            if VERSION != PUBLIC_BASELINE:
+                label += f"\nPublic baseline: {PUBLIC_BASELINE}"
+            await self.say(recipient, chat, label, quote=msg)
             return
         if command in ("usage", "/usage"):
             await self.say(recipient, chat, usage_text(self.cfg, self.store, chat), quote=msg)
@@ -351,6 +381,84 @@ class Bot:
     async def respond_batch(self, batch: list[tuple[Message, str, str]]) -> None:
         """One generation turn over a batch of 1..N messages, all in one chat, oldest first.
 
+        An accepted redo is peeled off and replays its original batch; every ordinary remainder is
+        then answered as one normal batch. Without redo state this is exactly the generation path it
+        always was."""
+        if self.offers is None:
+            await self._respond(batch)
+            return
+
+        verdicts = []
+        for msg, chat, _text in batch:
+            admitted = self.offers.take_admission(chat, msg.timestamp)
+            # The router already made the yes/no decision when this message arrived. Later bot posts,
+            # expiry or a replacement offer must not reinterpret the queued message: only a recorded
+            # acceptance is special here, and every other queued message stays ordinary.
+            verdicts.append(Verdict("accept", offer_ts=admitted) if admitted is not None else None)
+        if not any(verdicts):
+            await self._respond(batch)
+            return
+
+        rest = []
+        actions = []
+        redone: set[tuple[int, str]] = set()
+        for item, verdict in zip(batch, verdicts):
+            if verdict is not None:
+                if verdict.kind == "accept":
+                    actions.append(("redo", item, verdict))
+                elif verdict.kind == "decline":
+                    actions.append(("decline", item, verdict))
+                elif verdict.kind == "refuse":
+                    actions.append(("refuse", item, verdict))
+            else:
+                rest.append(item)
+
+        for kind, item, verdict in actions:
+            msg, chat, _text = item
+            if kind == "redo":
+                offer_ts = verdict.offer_ts if verdict.offer_ts is not None else (
+                    verdict.offer.offer_ts if verdict.offer else None)
+                if offer_ts is None:
+                    continue
+                key = (offer_ts, chat)
+                if key not in redone:  # a burst of several yeses still redoes the request once
+                    redone.add(key)
+                    await self._redo(offer_ts, msg, chat)
+            elif kind == "decline":
+                self.offers.drop(chat)
+            elif kind == "refuse":
+                await self.say(recipient_for(msg, chat), chat, verdict.text, quote=msg)
+        if rest:
+            await self._respond(rest)
+
+    async def _redo(self, offer_ts: int, accept_msg: Message, chat: str) -> None:
+        """Consume an accepted offer and replay its original batch, or say exactly why it can't run."""
+        recipient = recipient_for(accept_msg, chat)
+        taken = self.offers.take(chat, offer_ts)
+        if taken is None:
+            await self.say(recipient, chat, EXPIRED, quote=accept_msg)
+            return
+        if not self._sources_intact(taken):
+            await self.say(recipient, chat, GONE, quote=accept_msg)
+            return
+        reader = getattr(self.cfg, "chat_value", None)
+        current = reader(chat, "max_searches_per_reply") if reader else self.cfg.max_searches_per_reply
+        if current <= 0:
+            await self.say(recipient, chat, SEARCH_OFF, quote=accept_msg)
+            return
+        await self._respond(taken.batch, search_cap=REDO_SEARCH_CAP)
+
+    def _sources_intact(self, offer: Offer) -> bool:
+        """Every source row still exists and is unedited; deletion, pruning and erasure all fail closed."""
+        for ts, edit_ts in offer.sources.items():
+            row = self.store.get_message(ts, offer.chat)
+            if row is None or row["edit_ts"] != edit_ts:
+                return False
+        return True
+
+    async def _respond(self, batch: list[tuple[Message, str, str]], search_cap: int | None = None) -> None:
+        """One generation turn over a batch of 1..N messages, all in one chat, oldest first.
+
         A burst that arrived while the previous reply was generating is answered as ONE reply, not
         N — the batch is the unit of work. The last message is the trigger: it drives the voice
         detection, the quote, and the responder call, but the responder receives the whole batch so
@@ -371,8 +479,9 @@ class Bot:
             voice_on and self.cfg.voice_reply_to_voice and any(a.is_voice_note for a in msg.attachments)
         )
         await self.signal.typing(recipient, True)
-        activity = Activity(voice=voice_answer)
+        activity = Activity(voice=voice_answer, search_cap=search_cap)
         audio, note = None, ""
+        error = None
         token = current_activity.set(activity)  # the Brain records the running tool in it
         keep_alive = asyncio.create_task(self.keep_alive(recipient, msg, activity))
         try:
@@ -383,6 +492,7 @@ class Bot:
             if activity.voice and reply:
                 audio, note = await self.voice_version(reply, activity, chat)
         except Exception as e:
+            error = e
             log.exception("responder failed")
             reply = failure_reply(e)
         finally:
@@ -395,6 +505,7 @@ class Bot:
             warning = UNSEEN_PHOTOS.format(model=activity.unseen_photos)
             note = f"{note}\n{warning}" if note else warning
         out = "\n".join(part for part in (reply, note) if part)  # an answer that was only an action keeps its note
+        delivered = False
         if out:  # "" = the answer was only an action (a reaction, poll or pin)
             # receipts for writes nobody was there for ride the next reply in this chat,
             # merged per file, below the reply's own receipts — and apart from ctx.receipts,
@@ -418,6 +529,47 @@ class Bot:
                                        trigger_ts=msg.timestamp if msg.group_id is None else None)
             if rows and delivered:  # deleted only once they were actually shown: a failed send keeps them
                 self.store.delete_pending_receipts([r["id"] for r in rows])
+        if delivered and self.offers is not None:
+            await self._post_redo_offer(batch, recipient, chat, activity, error)
+
+    async def _post_redo_offer(
+        self, batch: list[tuple[Message, str, str]], recipient: str, chat: str,
+        activity: Activity, error: Exception | None,
+    ) -> None:
+        """Post and remember the one-shot redo offer when the turn earned one. The offer is auxiliary:
+        once the answer itself was delivered, a failed offer never breaks the worker."""
+        if activity.search_cap is not None:  # a redo never offers another redo
+            return
+        if error is not None and not isinstance(error, EmptyReply):
+            return
+        if not (0 < activity.search_cap_used < REDO_SEARCH_CAP):
+            return
+        if activity.searches_refused <= 0 or activity.side_effects:
+            return
+        sources = {}
+        for source_msg, _chat, _text in batch:
+            row = self.store.get_message(source_msg.timestamp, chat)
+            if row is None or row["edit_ts"]:
+                return  # conservative: a missing or already-edited source is never worth a replay offer
+            sources[source_msg.timestamp] = row["edit_ts"]
+        try:
+            offer_ts = await post(self.signal, self.store, self.cfg, recipient, chat,
+                                  offer_text(activity.search_cap_used))
+        except (SignalSendError, httpx.RequestError) as e:
+            log.warning("redo offer posting failed (%s)", type(e).__name__)
+            return
+        if offer_ts is None:
+            return
+        for ts, edit_ts in sources.items():
+            row = self.store.get_message(ts, chat)
+            if row is None or row["edit_ts"] != edit_ts:
+                return  # deleted or edited while the offer itself was being sent; never retain the text
+        askers = set()
+        for source_msg, _chat, _text in batch:
+            askers |= sender_ids(source_msg)
+        self.offers.put(Offer(chat=chat, offer_ts=offer_ts, batch=list(batch), sources=sources,
+                              askers=frozenset(askers), expires=self.offers.clock() + OFFER_SECONDS))
+        log.info("redo offer posted (cap %d)", activity.search_cap_used)
 
     async def voice_version(self, reply: str, activity: Activity, chat: str) -> tuple[Audio | None, str]:
         """The answer as speech, or None and a note for the text saying why there is none."""
@@ -642,9 +794,25 @@ class Bot:
 
     async def model_command(self, chat: str, args: list[str], ids: tuple[str | None, ...] = ()) -> str:
         """/model shows this chat's models and what it may pick; /model [think|voice] <number or id> picks one
-        for this chat only, from the lists in config.yaml (ids match in any case); /model reset drops the picks.
+        for this chat only, from the configured lists and eligible catalogue entries (ids match in any case); /model reset drops the picks.
         From a private chat (`ids`: the sender's), /model <group> … does the same to a group the sender is in;
         words that already make a command for the private chat keep meaning it. Nothing is posted in the group."""
+        note = ""
+
+        async def refresh_catalogue() -> None:
+            nonlocal note
+            if note or self.model_http is None:
+                return
+            try:
+                note = await model_catalogue.refresh(self.cfg, self.model_http, self.model_state)
+            except Exception:
+                note = model_catalogue.UNAVAILABLE
+
+        # a bare model id (ids carry a slash) may be a free catalogue model: refreshing first keeps it
+        # a command for this chat instead of a hopeless group lookup. Everything else resolves the
+        # group first, so think/voice/reset aimed at a group never wait on the catalogue.
+        if len(args) == 1 and "/" in args[0]:
+            await refresh_catalogue()
         group = ""  # the name of the group acted on from a private chat; "" = the chat the command was sent in
         if ids and not self.own_model_command(args):
             try:
@@ -657,8 +825,15 @@ class Bot:
             if groups:  # no such group, or the sender isn't in it: answered like any other mistyped /model
                 chat, args, group = groups[0]["internal_id"], rest, groups[0]["name"].strip()
         where, command = (group, f"/model {group}") if group else ("this chat", "/model")
-        if not args:
-            return self.model_listing(chat, where, command)
+        if self._chat_model_action(args):
+            await refresh_catalogue()
+        page_form = len(args) == 2 and args[0] == "page" and args[1].isascii() and args[1].isdigit() \
+            and len(args[1]) <= 8
+        if not args or page_form:
+            page = int(args[1]) if page_form else 1
+            return self.model_listing(chat, where, command, page=page, note=note)
+        if args[0] == "page":
+            return f"usage: {command} page <number> — send {command} to see the list"
         if args == ["reset"]:
             self.store.clear_chat_models(chat)
             return f"{group} is back to the default models" if group else "back to the default models"
@@ -679,9 +854,25 @@ class Bot:
             return "voice replies are off"
         pick = rest[0]
         if pick.isascii() and pick.isdigit():
+            if len(pick) > 8:
+                return f"pick a number from the list (send {command} to see it)"
             if not 1 <= int(pick) <= len(options):
                 return f"pick a number from the list (send {command} to see it)"
-            pick = options[int(pick) - 1]
+            chosen = options[int(pick) - 1]
+            if kind == "chat":
+                menu_raw = self.store.read_chat_setting(chat, "_meta.model_menu")
+                if menu_raw is not None:
+                    try:
+                        stored = json.loads(menu_raw)
+                    except ValueError:
+                        stored = None
+                    number = int(pick)
+                    if not isinstance(stored, list) or len(stored) < number or stored[number - 1] != chosen:
+                        return (f"the model list changed since the last listing — send {command} "
+                                "again and pick from the new list")
+                elif chosen not in list(self.cfg.models):
+                    return f"send {command} first, then pick a number from that list"
+            pick = chosen
         elif (pick := {m.lower(): m for m in options}.get(pick.lower(), pick)) not in options:
             return f"{pick} isn't on the list, send {command} to see it"
         self.store.set_chat_model(chat, kind, pick)
@@ -692,9 +883,15 @@ class Bot:
         what = {"chat": "replies and photos", "think": "think_hard", "voice": "voice replies"}[kind]
         return f"{what} in {where} now use {pick}"
 
+    @staticmethod
+    def _chat_model_action(args: list[str]) -> bool:
+        """Whether the words could list or pick reply models — the only /model forms that may refresh
+        the free-model catalogue (reset, think and voice never do)."""
+        return args != ["reset"] and (not args or args[0] not in ("think", "voice"))
+
     def own_model_command(self, args: list[str]) -> bool:
         """Whether /model's words already make a command for the chat they were sent in."""
-        if args in ([], ["reset"]):
+        if args in ([], ["reset"]) or (args and args[0] == "page"):
             return True
         kind = args[0] if args[0] in ("think", "voice") else "chat"
         rest = args[1:] if kind != "chat" else args
@@ -714,7 +911,8 @@ class Bot:
                 return hits, args[n:]
         return [], args
 
-    def model_listing(self, chat: str, where: str = "this chat", command: str = "/model") -> str:
+    def model_listing(self, chat: str, where: str = "this chat", command: str = "/model",
+                      page: int = 1, note: str = "") -> str:
         model, vision = chat_models(self.cfg, self.store, chat)
         current = {"chat": model, "think": think_model(self.cfg, self.store, chat),
                    "voice": choice(self.cfg, self.store, chat, "voice") or next(iter(offered(self.cfg, "voice")), None)}
@@ -730,10 +928,43 @@ class Bot:
                     "voice": f"{command} voice <number>:"}
         for kind, heading in headings.items():
             options = offered(self.cfg, kind)
-            if not options or (kind == "voice" and not self.voice):
+            if not options and kind != "chat" or (kind == "voice" and not self.voice):
                 continue
-            lines += ["", heading, *(f"{i}. {m}{' (text only)' * ignores_photos(self.cfg, m)}"
-                                     f"{' ←' * (m == current[kind])}" for i, m in enumerate(options, 1))]
+            if kind != "chat":
+                lines += ["", heading, *(f"{i}. {m}{' (text only)' * ignores_photos(self.cfg, m)}"
+                                         f"{' ←' * (m == current[kind])}" for i, m in enumerate(options, 1))]
+                continue
+            configured = list(self.cfg.models)
+            dynamic = options[len(configured):]
+            pages = max(1, -(-len(dynamic) // FREE_MODELS_PER_PAGE))
+            if not 1 <= page <= pages:
+                return f"no page {page} — the list has {pages} page(s); send {command} to see it"
+            catalogue = model_catalogue.entries(self.cfg)
+            rows = []
+            for i, m in enumerate(configured, 1):
+                entry = catalogue.get(m)  # catalogue facts label a configured row, but only on a hit
+                rows.append(f"{i}. {model_label(entry) if entry else m}{' (text only)' * ignores_photos(self.cfg, m)}"
+                            f"{' ←' * (m == current[kind])}")
+            if rows or dynamic:
+                lines += ["", heading, *rows]
+            if not dynamic:
+                # a fresh configured-only listing supersedes any stale menu, so old snapshots
+                # can never block configured picks once discovery is off, expired or empty
+                self.store.delete_chat_setting(chat, "_meta.model_menu")
+            else:
+                slice_ = dynamic[(page - 1) * FREE_MODELS_PER_PAGE: page * FREE_MODELS_PER_PAGE]
+                first = len(configured) + (page - 1) * FREE_MODELS_PER_PAGE
+                rows = []
+                for offset, m in enumerate(slice_):
+                    entry = catalogue.get(m)
+                    rows.append(f"{first + offset + 1}. {model_label(entry) if entry else m}"
+                                f"{' ←' * (m == current[kind])}")
+                lines += ["", "free OpenRouter models (free text, tool calling):", *rows]
+                self.store.write_chat_setting(chat, "_meta.model_menu", json.dumps(options))
+                if page < pages:
+                    lines.append(f"more free models: {command} page {page + 1}")
+        if note:
+            lines += ["", note]
         lines += ["", f"{command} reset: back to the defaults"]
         return "\n".join(lines)
 

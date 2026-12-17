@@ -71,6 +71,7 @@ class FakeSignal:
         self.typing_calls = []
         self.actions = []  # ("react"|"poll"|"close_poll"|"pin"|"unpin", recipient, ...)
         self.group_list = [{"internal_id": "G==", "name": "Pals", "members": ["uuid-alice", "uuid-bob", "uuid-bot"]}]
+        self.profile_names = {}  # raw member id -> (given, last), like SignalClient.group_member_names
 
     async def send(self, recipient, text, *, quote=None, mentions=(), styled=True, attachments=()):
         self.sent.append((recipient, text, quote, list(mentions)))
@@ -99,6 +100,10 @@ class FakeSignal:
 
     async def groups(self):
         return self.group_list
+
+    async def group_member_names(self, internal_id):
+        group = next((g for g in self.group_list if g["internal_id"] == internal_id), None)
+        return {m: self.profile_names[m] for m in (group or {}).get("members", []) if m in self.profile_names}
 
     async def attachment(self, attachment_id):
         return image_for_id(attachment_id)

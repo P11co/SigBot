@@ -19,7 +19,7 @@ from textual.widgets.option_list import Option
 from textual.widgets.selection_list import Selection
 
 from sigbot import onboarding, settings_view
-from sigbot.checks import Catalogue, CatalogueEntry
+from sigbot.checks import Catalogue, CatalogueEntry, model_label, model_sort_key
 from sigbot.onboarding import DONE, TODO, Account, BridgeStatus, ReplyModelStatus
 from sigbot.providers import split
 from sigbot.signal_account import CAPTCHA_PREFIX, CAPTCHA_URL, BridgeError, qr_modules, qr_rows
@@ -173,37 +173,8 @@ def match_model_entries(query: str, entries: tuple[CatalogueEntry, ...]) -> list
             if all(term in f"{entry.id} {entry.name}".lower() for term in terms)]
 
 
-def model_sort_key(entry: CatalogueEntry) -> tuple[int, int, int]:
-    """Usable reply models first, without pretending the catalogue order is a quality ranking."""
-    if entry.tools is True and entry.images is True:
-        capability = 0
-    elif entry.tools is True and entry.images is None:
-        capability = 1
-    elif entry.tools is None:
-        capability = 2
-    elif entry.tools is True:  # explicitly text-only
-        capability = 3
-    else:
-        capability = 4
-    cost = 0 if entry.free is True else 1 if entry.free is None else 2
-    return capability, cost, entry.position
-
-
 def _fact(value: bool | None, yes: str, no: str) -> str:
     return yes if value is True else no if value is False else "unknown"
-
-
-def model_label(entry: CatalogueEntry) -> str:
-    """One compact line: the exact id first, then the facts a first-time operator needs."""
-    parts = [
-        "tools" if entry.tools is True else "no tools" if entry.tools is False else "tools?",
-        "sees images" if entry.images is True else "text only" if entry.images is False else "images?",
-    ]
-    if entry.free is True:
-        parts.append("free text")
-    elif entry.free is False:
-        parts.append("paid")
-    return f"{entry.id} — {' · '.join(parts)}"
 
 
 def model_detail(entry: CatalogueEntry) -> str:

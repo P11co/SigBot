@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -33,13 +34,18 @@ class ModelInfo(NamedTuple):
 
 
 def _explicitly_free(model: str, raw: dict) -> bool | None:
-    """Whether the catalogue says ordinary text use costs nothing; None when it doesn't say."""
+    """Whether the catalogue says ordinary text use costs nothing; None when it doesn't say. A pricing
+    object that mentions either side is the whole answer: incomplete, malformed or non-finite numbers
+    mean unknown, never a guess from the id. Only with no prices at all does a `:free` id count."""
     pricing = raw.get("pricing")
-    if isinstance(pricing, dict) and "prompt" in pricing and "completion" in pricing:
+    if isinstance(pricing, dict) and any(k in pricing for k in ("prompt", "completion")):
         try:
-            return float(pricing["prompt"]) == 0 and float(pricing["completion"]) == 0
-        except (TypeError, ValueError):
-            pass
+            prompt, completion = float(pricing["prompt"]), float(pricing["completion"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if not (math.isfinite(prompt) and math.isfinite(completion)):
+            return None
+        return prompt == 0 and completion == 0
     return True if model.endswith(":free") else None
 
 
@@ -113,4 +119,33 @@ class Catalogue:
         if images and info.images is False:
             warnings.append(f"{model}: no image input")
         return warnings
+
+
+def model_sort_key(entry: CatalogueEntry) -> tuple[int, int, int]:
+    """Usable reply models first, without pretending the catalogue order is a quality ranking."""
+    if entry.tools is True and entry.images is True:
+        capability = 0
+    elif entry.tools is True and entry.images is None:
+        capability = 1
+    elif entry.tools is None:
+        capability = 2
+    elif entry.tools is True:  # explicitly text-only
+        capability = 3
+    else:
+        capability = 4
+    cost = 0 if entry.free is True else 1 if entry.free is None else 2
+    return capability, cost, entry.position
+
+
+def model_label(entry: CatalogueEntry) -> str:
+    """One compact line: the exact id first, then the facts a first-time operator needs."""
+    parts = [
+        "tools" if entry.tools is True else "no tools" if entry.tools is False else "tools?",
+        "sees images" if entry.images is True else "text only" if entry.images is False else "images?",
+    ]
+    if entry.free is True:
+        parts.append("free text")
+    elif entry.free is False:
+        parts.append("paid")
+    return f"{entry.id} — {' · '.join(parts)}"
 

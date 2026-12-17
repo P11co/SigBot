@@ -81,7 +81,8 @@ class ToolRegistry:
             args = json.loads(arguments or "{}")
         except json.JSONDecodeError as e:
             log.warning("tool %s failed (bad_json)", name)
-            log.debug("tool %s bad arguments: %s", name, e)
+            if name != "inspect_source":  # its arguments are free-form text — never logged, even at debug
+                log.debug("tool %s bad arguments: %s", name, e)
             return "error: the model sent malformed tool arguments"
         try:
             return await asyncio.wait_for(tool.fn(ctx, args), timeout=self.timeouts.get(name, self.timeout))

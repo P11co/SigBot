@@ -27,10 +27,10 @@ REPEAT_SCHEMA = {
 
 TASK_SCHEMA = {"type": "boolean", "description": "true: `text` is a job you do at that time, not words to post"}
 
-# What a scheduled task may need when it runs. The runner satisfies web/history/memory/poll_tally
+# What a scheduled task may need when it runs. The runner satisfies web/history/memory/poll_tally/members
 # (checked against its real tool list); the rest are impossible unsupervised, and declaring one is
 # an error with nothing created — no false success to take back.
-NEEDS = ["web", "history", "memory", "poll_tally", "photo_or_file", "act_in_chat", "other_chat",
+NEEDS = ["web", "history", "memory", "poll_tally", "members", "photo_or_file", "act_in_chat", "other_chat",
          "change_memory", "more_than_daily"]
 NEED_WHY = {
     "photo_or_file": "look at photos or files",
@@ -39,12 +39,14 @@ NEED_WHY = {
     "change_memory": "change what it remembers",
     "more_than_daily": "run more often than daily",
 }
-NEED_TOOL = {"web": "web_search", "history": "search_history", "memory": "memory_search", "poll_tally": "poll_results"}
+NEED_TOOL = {"web": "web_search", "history": "search_history", "memory": "memory_search", "poll_tally": "poll_results",
+             "members": "group_members"}
 NEEDS_SCHEMA = {
     "type": "array",
     "items": {"type": "string", "enum": NEEDS},
     "description": "required for a task: everything the job will need when it runs. web = search the web; "
                    "history = read this chat; memory = read notes; poll_tally = read a poll's results; "
+                   "members = see who is in this group (names only; can pick someone at random); "
                    "the rest are impossible for a scheduled task and declaring one fails with nothing created. "
                    "Use [] for a job that only writes from what it knows.",
 }
@@ -111,6 +113,9 @@ def reminder_tools(store: Store, task_tools: Sequence[str] | None = None, rehear
                     f"things up ({can}) and post one message in this chat. Nothing was scheduled: tell them "
                     "now that you can't do that part, and offer what you can do instead."
                 )
+            if "members" in needs and not ctx.is_group:
+                raise ValueError("a private chat has no member list — a scheduled task can only use one in a group. "
+                                 "Nothing was scheduled.")
             for need in needs:
                 if NEED_TOOL.get(need) and NEED_TOOL[need] not in (task_tools or ()):
                     raise ValueError(

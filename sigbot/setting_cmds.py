@@ -204,7 +204,7 @@ def do_get(settings: Settings, key: str, chat: str | None = None) -> str:
 # exactly one section (a test enforces it); anything new lands in the fallback until assigned.
 GROUPS: list[tuple[str, list[str]]] = [
     ("🤖 models", ["model", "vision_model", "models", "think_models", "think_hard", "fallback_models",
-                  "text_only_models", "model_contexts", "model.persona"]),
+                  "text_only_models", "model_contexts", "model.persona", "offer_free_models"]),
     ("🎙 voice & transcription", ["voice_models", "voice_words", "voice_names", "voice_reply_to_voice", "voice_wake",
                                  "voice_daily_cap", "transcribe_models", "transcribe_daily_cap"]),
     ("🧠 memory & journal", ["memory_people_in_prompt", "overnight_receipts", "journal_hour",

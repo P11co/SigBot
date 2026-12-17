@@ -16,5 +16,7 @@ __pycache__/
 
 config.yaml
 
+docs/plans/
+
 # pytest-textual-snapshot writes this on a failed snapshot
 snapshot_report.html

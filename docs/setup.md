@@ -182,7 +182,7 @@ docker compose --profile bot up -d --build
 docker compose logs -f bot
 ```
 
-The log says `sigbot 0.1.0 running as +XXXXXXXXXXXX with <model>` and `serving <group>: <members>`
+The log says `sigbot 0.2.0 running as +XXXXXXXXXXXX with <model>` and `serving <group>: <members>`
 for each served group. Mention `@sigbot` in the test group.
 
 ## Terminal operator console

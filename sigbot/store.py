@@ -607,6 +607,7 @@ class Store:
         """One message by timestamp, scoped to its chat when given. Without the scope a quote carrying
         another chat's timestamp could surface that chat's message — every chat's data stays isolated."""
         if chat is not None:
+            ts = self.resolve_ts(chat, ts)  # wire quotes may target the edit event, not the original message
             row = self.db.execute("SELECT * FROM messages WHERE ts = ? AND chat = ?", (ts, chat)).fetchone()
         else:
             row = self.db.execute("SELECT * FROM messages WHERE ts = ?", (ts,)).fetchone()

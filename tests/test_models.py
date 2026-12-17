@@ -73,3 +73,11 @@ def test_render_mentions_uses_utf16_offsets():
 def test_utf16_len_counts_surrogate_pairs():
     assert utf16_len("@Bob") == 4
     assert utf16_len("😀") == 2
+
+
+def test_numeric_string_quote_id_coerces_to_int():
+    import copy
+
+    event = copy.deepcopy(GROUP_EVENT)
+    event["envelope"]["dataMessage"]["quote"]["id"] = "900"
+    assert parse_envelope(event).quote.timestamp == 900

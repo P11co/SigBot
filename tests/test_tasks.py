@@ -139,3 +139,14 @@ async def test_rehearsal_surfaces_skip_and_cant_in_words(cfg, store, memory):
     assert "nothing to post" in out_skip
     out_cant = await make_tasks(cfg, store, FakeLLM([("cant", {"reason": "not my poll"})], ""), memory).rehearse(r)
     assert "can't do this job" in out_cant and "not my poll" in out_cant
+
+
+async def test_task_in_a_search_off_chat_never_reaches_the_provider(cfg, store, memory):
+    cfg.set("max_searches_per_reply", 0, chat="G==")
+    searched = []
+    llm = FakeLLM([("web_search", {"query": "top headlines"})], "I can't check current headlines here")
+    out = await make_tasks(cfg, store, llm, memory, [search_tool(searched)]).result(due_task(store))
+    assert out.kind == "post"
+    assert searched == []
+    tool_results = [m["content"] for m in llm.calls[1]["messages"] if m["role"] == "tool"]
+    assert tool_results == ["web search is turned off in this chat — don't call it again; answer without searching and say so if something current is unknown"]

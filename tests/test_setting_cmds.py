@@ -51,6 +51,45 @@ def test_member_writes_are_chat_scoped():
     assert cfg.overnight_receipts is True
 
 
+def test_members_tune_the_search_cap_for_the_whole_chat():
+    cfg = make_cfg()
+    assert cfg.max_searches_per_reply == 2
+    reply = do_set(cfg, "max_searches_per_reply", "1", chat="G==")
+    assert "max_searches_per_reply for this chat: 2 → 1" in reply
+    assert cfg.chat_value("G==", "max_searches_per_reply") == 1
+    assert cfg.chat_value("H==", "max_searches_per_reply") == 2
+    assert cfg.max_searches_per_reply == 2  # the deployment default did not move
+    assert "web searches one reply may run" in do_get(cfg, "max_searches_per_reply", "G==")
+    reply = do_reset(cfg, "max_searches_per_reply", "G==")
+    assert "reset — now 2" in reply and cfg.chat_value("G==", "max_searches_per_reply") == 2
+
+
+def test_the_search_cap_is_zero_to_twenty_for_members_and_operators():
+    cfg = make_cfg()
+    for chat in ("G==", None):
+        for raw in ("-1", "21"):
+            reply = do_set(cfg, "max_searches_per_reply", raw, chat=chat)
+            assert "must be 0-20" in reply
+        assert "whole number" in do_set(cfg, "max_searches_per_reply", "2.5", chat=chat)
+        assert do_set(cfg, "max_searches_per_reply", "0", chat=chat).endswith("→ 0")
+        assert do_set(cfg, "max_searches_per_reply", "20", chat=chat).endswith("→ 20")
+        if chat:
+            assert cfg.max_searches_per_reply == 2  # member writes never moved the default
+            do_reset(cfg, "max_searches_per_reply", chat)
+        else:
+            do_reset(cfg, "max_searches_per_reply")
+    assert cfg.max_searches_per_reply == 2
+
+
+def test_member_listing_shows_the_search_cap_and_its_chat_marker():
+    cfg = make_cfg()
+    do_set(cfg, "max_searches_per_reply", "7", chat="G==")
+    member = listing(cfg, "G==")
+    assert "max_searches_per_reply: 7  ·this chat" in member
+    operator = listing(cfg)
+    assert "max_searches_per_reply: 2" in operator
+
+
 def test_operator_owned_keys_refuse_member_writes():
     cfg = make_cfg()
     reply = do_set(cfg, "daily_cap", "3", chat="G==")
@@ -101,6 +140,16 @@ async def test_member_settings_in_a_group(bot_make):
     await bot.handle(make_msg(text="@sigbot /settings set overnight_receipts off"), "G==", "/settings set overnight_receipts off")
     _, text, _, _ = signal.sent[-1]
     assert "overnight_receipts for this chat" in text and "→ off" in text
+
+
+async def test_member_search_cap_command_in_a_group(bot_make):
+    bot, signal = bot_make()
+    await bot.handle(make_msg(text="@sigbot /settings set max_searches_per_reply 3"), "G==",
+                     "/settings set max_searches_per_reply 3")
+    assert "max_searches_per_reply for this chat" in signal.sent[-1][1] and "→ 3" in signal.sent[-1][1]
+    await bot.handle(make_msg(text="@sigbot /settings set max_searches_per_reply 21"), "G==",
+                     "/settings set max_searches_per_reply 21")
+    assert "must be 0-20" in signal.sent[-1][1]
 
 
 async def test_member_settings_listing(bot_make):

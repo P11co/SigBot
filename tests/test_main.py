@@ -42,10 +42,10 @@ def test_build_tools_registers_web_search_only_when_search_is_configured(store, 
 def test_tasks_get_lookups_only_and_create_reminder_names_exactly_those(store, memory):
     http = httpx.AsyncClient()
     for cfg, expected in (
-        (make_cfg(), ["search_history", "poll_results", "memory_search", "memory_read"]),
-        (make_cfg(search_api_key="k"), ["search_history", "poll_results", "memory_search", "memory_read"]),
+        (make_cfg(), ["search_history", "poll_results", "group_members", "memory_search", "memory_read"]),
+        (make_cfg(search_api_key="k"), ["search_history", "poll_results", "group_members", "memory_search", "memory_read"]),
         (make_cfg(search_provider="tavily", search_api_key="k"),
-         ["search_history", "web_search", "poll_results", "memory_search", "memory_read"]),
+         ["search_history", "web_search", "poll_results", "group_members", "memory_search", "memory_read"]),
     ):
         assert [t.name for t in main.build_task_tools(cfg, store, http, memory)] == expected
         create = next(t for t in main.build_tools(cfg, store, http, memory) if t.name == "create_reminder")
@@ -95,7 +95,7 @@ async def test_end_to_end_scheduled_task_is_carried_out_when_due(store, memory):
     router = main.build_router(cfg, store, llm, "persona", signal, http, memory)
     await router.on_message(main.parse_envelope(event(1000, "￼ sum up today in 2 minutes", mentions=BOT_MENTION)))
     await router.workers.idle()
-    assert "you'll only have: search_history, web_search, poll_results, memory_search, memory_read" in llm.calls[2]["messages"][-1]["content"]
+    assert "you'll only have: search_history, web_search, poll_results, group_members, memory_search, memory_read" in llm.calls[2]["messages"][-1]["content"]
     (r,) = store.pending_reminders("G==")
     assert r["task"] == 1
 
@@ -112,7 +112,7 @@ async def test_end_to_end_scheduled_task_is_carried_out_when_due(store, memory):
     run = llm.calls[3]
     # the lookups — and the four outcome tools are the only way a run ends
     assert [t["function"]["name"] for t in run["tools"]] == [
-        "search_history", "web_search", "poll_results", "memory_search", "memory_read",
+        "search_history", "web_search", "poll_results", "group_members", "memory_search", "memory_read",
         "post", "skip", "finish", "cant"]
     results = [m["content"] for m in llm.calls[4]["messages"] if m["role"] == "tool"]
     assert "sum up today in 2 minutes" in results[0] and results[1] == "error: unknown tool create_reminder"
@@ -240,6 +240,51 @@ async def test_a_scheduled_task_posts_a_polls_tally(store, memory):
     assert tally and "- pizza: 2" in tally[0] and "- sushi: 1" in tally[0]
     # the rehearsal already proved the tally readable at creation time, in front of the asker
     assert "↳ rehearsal: pizza leads 2-1 in rehearsal" in signal.sent[0][1]
+
+
+async def test_a_scheduled_task_draws_a_group_member(store, memory):
+    """A due task can use the roster tool and code, not the model, makes the random pick."""
+    from datetime import UTC, datetime, timedelta
+
+    from sigbot.scheduler import send_due
+    from sigbot.tasks import Tasks
+
+    cfg = make_cfg()
+    signal, http = FakeSignal(), httpx.AsyncClient()
+    when = (datetime.now(UTC) + timedelta(minutes=2)).isoformat()
+    llm = FakeLLM(
+        [("create_reminder", {"when": when, "text": "pick one group member at random and post their fortune", "task": True, "needs": ["members"]})],
+        [("group_members", {"pick": 1})],  # the rehearsal, inside creation
+        "rehearsal winner fortune",
+        "ok, lucky draw in 2 minutes",
+        [("group_members", {"pick": 1})],  # the task, when due
+        "today's winner fortune",
+    )
+    router = main.build_router(cfg, store, llm, "persona", signal, http, memory)
+    await router.on_message(main.parse_envelope(event(1000, "￼ lucky draw in 2 minutes", mentions=BOT_MENTION)))
+    await router.workers.idle()
+    (r,) = store.pending_reminders("G==")
+
+    tasks = Tasks(cfg, store, llm, "persona", main.build_task_tools(cfg, store, http, memory, signal), memory)
+    assert await send_due(cfg, store, signal, now=r["due"] + 1, tasks=tasks.result) == 1
+    assert signal.sent[-1][1] == "⏰ today's winner fortune"
+
+    rehearsal_results = [m["content"] for m in llm.calls[2]["messages"] if m["role"] == "tool"]
+    assert rehearsal_results and "checked live just now" in rehearsal_results[0]
+    results = [m["content"] for m in llm.calls[-1]["messages"] if m["role"] == "tool"]
+    roster = [c for c in results if "Members of this group" in c]
+    assert roster and "Picked at random by code from 2 named members:" in roster[0]
+    assert "checked live just now" in roster[0]
+    assert "- Alice" in roster[0] and "- Bob" in roster[0]
+    assert "uuid-" not in roster[0] and "+1555" not in roster[0]
+    assert "↳ rehearsal: rehearsal winner fortune" in signal.sent[0][1]
+
+
+def test_group_members_is_registered_for_replies_and_tasks(store, memory):
+    http = httpx.AsyncClient()
+    reply_names = {t.name for t in main.build_tools(make_cfg(), store, http, memory, rehearse=False)}
+    task_names = {t.name for t in main.build_task_tools(make_cfg(), store, http, memory)}
+    assert "group_members" in reply_names and "group_members" in task_names
 
 
 def test_build_tools_adds_actions_only_with_signal(store, memory):
@@ -757,3 +802,47 @@ def test_sigbot_setup_without_a_config_file_says_how_to_make_one(tmp_path, monke
         cli.main()
     err = capsys.readouterr().err
     assert err.startswith("sigbot setup: no ") and "copy config.example.yaml" in err
+
+
+def test_build_tools_registers_inspect_image_only_with_signal_and_llm(store, memory):
+    http = httpx.AsyncClient()
+    assert "inspect_image" not in {t.name for t in main.build_tools(make_cfg(), store, http, memory)}
+    assert "inspect_image" not in {t.name for t in main.build_tools(make_cfg(), store, http, memory, signal=FakeSignal())}
+    assert "inspect_image" not in {t.name for t in main.build_tools(make_cfg(), store, http, memory, llm=FakeLLM())}
+    assert "inspect_image" in {t.name for t in main.build_tools(
+        make_cfg(), store, http, memory, signal=FakeSignal(), llm=FakeLLM())}
+
+
+async def test_end_to_end_receipt_photo_is_inspected_then_split_equally(store, memory):
+    cfg = make_cfg(vision_model="vision/model")
+    signal = FakeSignal()
+    llm = FakeLLM(
+        [("inspect_image", {"intent": "transcribe every receipt line item, quantity, price, subtotal, tax, tip, discount and total verbatim"})],
+        "subtotal 225.66\ntax 17.02\ntotal 242.68",  # the inspect_image call, on the vision model
+        [("split_bill", {"equal_split": True, "ways": 5, "total": "242.68"})],
+        "split five ways",
+    )
+    router = main.build_router(cfg, store, llm, "persona", signal, httpx.AsyncClient(), memory)
+
+    await router.on_message(main.parse_envelope(event(
+        500, "", attachments=[{"id": "receipt.jpg", "contentType": "image/jpeg", "filename": "receipt.jpg"}])))
+    store.set_caption("receipt.jpg", "a restaurant receipt")  # already captioned: the reply doesn't spend a call on it
+    await router.on_message(main.parse_envelope(event(1000, "￼ split this 5 ways", mentions=BOT_MENTION)))
+    await router.workers.idle()
+
+    assert llm.calls[0]["model"] == "test/model"       # the text reply model chose inspect_image
+    assert llm.calls[1]["model"] == "vision/model"     # the inspection itself hit the vision model
+    assert llm.calls[2]["model"] == "test/model"       # then the text model chose split_bill
+    assert llm.calls[3]["model"] == "test/model"
+    inspect_content = llm.calls[1]["messages"][0]["content"]
+    assert "transcribe every receipt line item" in inspect_content[0]["text"]
+    split_result = [m["content"] for m in llm.calls[3]["messages"] if m["role"] == "tool"][-1]
+    assert "equal split (5 ways): 3 × 48.54, 2 × 48.53" in split_result
+    assert signal.sent[-1][1] == "split five ways\n\n🧾 3 × 48.54 · 2 × 48.53 · total 242.68"
+
+
+def test_router_and_bot_share_one_redo_offer_registry(store, memory):
+    cfg = make_cfg()
+    router = main.build_router(cfg, store, FakeLLM(), "persona", FakeSignal(), httpx.AsyncClient(), memory)
+    bot = router.workers.process.__self__
+    assert router.offers is not None and bot.offers is router.offers

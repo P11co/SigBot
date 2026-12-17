@@ -44,6 +44,13 @@ def _nonnegative(v) -> str:
     return "must be 0 or more" if v < 0 else ""
 
 
+MAX_SEARCHES_CEILING = 20
+
+
+def _search_cap(v) -> str:
+    return "" if 0 <= v <= MAX_SEARCHES_CEILING else f"must be 0-{MAX_SEARCHES_CEILING}"
+
+
 def _positive(v) -> str:
     return "must be 1 or more" if v < 1 else ""
 
@@ -95,6 +102,7 @@ DEFINITIONS: dict[str, Definition] = {d.key: d for d in [
     _d("model", str, "", "deployment", False, "the default reply model", ),
     _d("vision_model", str, "", "deployment", False, 'model for photos; "" = the reply model sees them, "none" = drop them'),
     _d("models", list, [], "deployment", False, "models /model may offer for replies and photos", _string_list),
+    _d('offer_free_models', bool, True, 'deployment', False, 'Also offer free OpenRouter reply models with tool calling in /model; turn off to restrict chats to models'),
     _d("think_models", list, [], "deployment", False,
        "models /model may offer for think_hard. An id with a slash runs in-process: if its first segment "
        "names a configured provider (e.g. nim/…) it goes there, otherwise to LLM_BASE_URL. A bare name "
@@ -121,10 +129,12 @@ DEFINITIONS: dict[str, Definition] = {d.key: d for d in [
        'web search provider: "tavily" or "brave"; empty = web search off even with keys present'),
     _d("search_api_keys", list, [], "deployment", False,
        "web search API keys, tried in order when one is refused", _string_list, secret=True),
-    # --- caps and limits (operator-owned) ---
+    # --- caps and limits (operator-owned, except the member-writable search cap) ---
     _d("daily_cap", int, 200, "deployment", False, "bot replies per day, all chats together", _positive),
     _d("max_tool_rounds", int, 5, "deployment", False, "tool-call rounds in one reply", _positive),
-    _d("max_searches_per_reply", int, 2, "deployment", False, "web searches in one reply", _nonnegative),
+    _d("max_searches_per_reply", int, 2, "layered", True,
+       "web searches one reply may run, 0-20 (0 = no web search in this chat); applies to everyone in the chat",
+       _search_cap),
     _d("max_reply_tokens", int, 8192, "deployment", False, "output token cap per model call", _positive),
     _d("llm_silence_seconds", float, 20.0, "deployment", False, "seconds without a streamed chunk before a call is dead", _positive_seconds),
     _d("typing_refresh_seconds", float, 10.0, "deployment", False, "re-send typing this often while working", _nonnegative),
@@ -340,6 +350,12 @@ class Settings:
             def put(key, value):
                 self.store.write_setting(key, json.dumps(value))
             self._import_search_config(cfg, put)
+        row = self.store.read_setting("max_searches_per_reply")
+        value = json.loads(row) if row is not None else None
+        if isinstance(value, int) and not isinstance(value, bool) and value > MAX_SEARCHES_CEILING:
+            self.store.write_setting("max_searches_per_reply", json.dumps(MAX_SEARCHES_CEILING))
+            log.warning("settings: max_searches_per_reply %d is above the ceiling — lowered to %d",
+                        value, MAX_SEARCHES_CEILING)
 
     def __setattr__(self, name: str, value) -> None:
         if name in DEFINITIONS and not name.startswith("_"):

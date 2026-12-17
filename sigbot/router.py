@@ -27,6 +27,7 @@ class Router:
         transcriber=None,
         process_batch=None,
         poster=None,
+        offers=None,
     ):
         self.cfg = cfg
         self.store = store
@@ -45,6 +46,7 @@ class Router:
             process_batch = sequential
         self.workers = ChatWorkers(process_batch)
         self.poster = poster  # async (chat, text) — for the one-time timer disclosure; None in tests
+        self.offers = offers  # redo-offer state shared with the generation worker; None in older tests
 
     def chat_for(self, msg: Message) -> str | None:
         """Chat key for allowed messages, None for anything we should ignore.
@@ -93,6 +95,8 @@ class Router:
             return
         if isinstance(event, Deletion):
             self.store.delete_message(chat, event.target_ts, event.author)
+            if self.offers:
+                self.offers.forget_message(chat, event.target_ts)
             return
         if isinstance(event, PollEvent):
             if event.kind == "create":
@@ -179,20 +183,35 @@ class Router:
             spoken = row["text"] if row else ""
         effective = spoken if spoken and not text.strip() else text
         awake = bool(spoken and self.cfg.voice_wake and wake_match(spoken, self.cfg.voice_names))
+        if self.offers and (verdict := self.offers.classify(msg, chat, effective)):
+            if verdict.kind == "decline":
+                self.offers.drop(chat)
+                return
+            if verdict.kind == "accept":
+                self.offers.admit(chat, msg.timestamp, verdict.offer_ts or verdict.offer.offer_ts)
+                queued = await self._admit(msg, chat, effective)  # counted and queued
+                if not queued:
+                    self.offers.forget_admission(chat, msg.timestamp)
+            else:
+                await self.handler(msg, chat, effective, verdict=verdict)  # pure code: instant and free
+            return
         if not (is_dm or mentioned or awake or await self._reply_wants_answer(msg, chat, effective)):
             return
         await self._admit(msg, chat, effective)
 
-    async def _admit(self, msg: Message, chat: str, text: str) -> None:
+    async def _admit(self, msg: Message, chat: str, text: str) -> bool:
         """Commands are the instant lane: pure code, no model call, so they answer immediately even
         mid-generation, never queue and never count against the daily cap. Everything else is a
         generation message: it queues on the chat's worker and is answered in-order, bursts as one
-        batched turn. The daily cap is the only gate left — it is the money fuse."""
+        batched turn. The daily cap is the only gate left — it is the money fuse. Returns True only
+        when the message reached the queue."""
         from sigbot.bot import is_command
         if is_command(text, self.cfg.bot_name):
             await self.handler(msg, chat, text)
         elif self._under_cap(msg.timestamp, chat):
             self.workers.enqueue(msg, chat, text)
+            return True
+        return False
 
     async def _reply_wants_answer(self, msg: Message, chat: str, text: str) -> bool:
         """A group reply to one of sigbot's own messages counts as talking to it, unless the gate says

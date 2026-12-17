@@ -808,7 +808,7 @@ def test_capabilities_list_everything_that_is_switched_on(cfg, store):
                    "earlier message or photo", "history", "spoilers"):
         assert phrase in prompt, phrase
     assert "Answer with audio" in prompt and "can't send voice messages" not in prompt
-    assert "answer from this list" in prompt
+    assert "use these capabilities and any available operational help" in prompt
 
 
 def test_capabilities_drop_think_hard_the_moment_it_is_toggled(cfg, store):
@@ -972,6 +972,131 @@ async def test_web_searches_are_capped_per_reply(cfg, store):
     results = [m["content"] for m in llm.calls[3]["messages"] if m["role"] == "tool"]
     assert results[:2] == ["results for a", "results for b"]
     assert all(r.startswith("search limit reached (2 per reply)") for r in results[2:]) and len(results) == 4
+
+
+
+
+async def test_chat_search_cap_overrides_the_deployment_default(cfg, store):
+    cfg.max_searches_per_reply = 5
+    cfg.set("max_searches_per_reply", 1, chat="G==")
+    ran = []
+
+    async def search(ctx, args):
+        ran.append(args["q"])
+        return "results"
+
+    web = Tool("web_search", "search", {"type": "object", "properties": {"q": {"type": "string"}}}, search)
+    llm = FakeLLM([("web_search", {"q": "a"})], [("web_search", {"q": "b"})], "done")
+    await make_brain(cfg, store, llm, [web]).reply(make_msg(), "G==", "x")
+    assert ran == ["a"]
+    assert any("search limit reached (1 per reply)" in m["content"]
+               for m in llm.calls[2]["messages"] if m["role"] == "tool")
+
+
+async def test_cap_zero_turns_search_off_for_that_chat(cfg, store):
+    cfg.set("max_searches_per_reply", 0, chat="G==")
+    ran = []
+
+    async def search(ctx, args):
+        ran.append(args.get("q", ""))
+        return "results"
+
+    web = Tool("web_search", "search", {"type": "object", "properties": {"q": {"type": "string"}}}, search)
+    llm = FakeLLM([("web_search", {"q": "a"})], "done without searching")
+    brain = make_brain(cfg, store, llm, [web])
+    reply = await brain.reply(make_msg(), "G==", "x")
+    assert reply == "done without searching" and ran == []
+    tool_results = [m["content"] for m in llm.calls[1]["messages"] if m["role"] == "tool"]
+    assert tool_results == ["web search is turned off in this chat — don't call it again; answer without searching and say so if something current is unknown"]
+    assert not [r for r in usage_rows(store) if r["kind"] == "search"]
+    assert "Web search is turned off in this chat" in brain.capabilities(private=False, chat="G==")
+    assert "Search the web for anything current" not in brain.capabilities(private=False, chat="G==")
+
+
+async def test_search_refusals_and_side_effects_reach_the_activity(cfg, store):
+    cfg.set("max_searches_per_reply", 1, chat="G==")
+
+    async def search(ctx, args):
+        return "results"
+
+    async def remember(ctx, args):
+        ctx.receipts.append("💾 MEMORY.md · saved")
+        return "saved"
+
+    web = Tool("web_search", "search", {"type": "object"}, search)
+    memory_write = Tool("memory_write", "write", {"type": "object"}, remember)
+    llm = FakeLLM(
+        [("web_search", {}), ("memory_write", {})],
+        [("web_search", {})],
+        "done",
+    )
+    activity = Activity()
+    token = current_activity.set(activity)
+    try:
+        await make_brain(cfg, store, llm, [web, memory_write]).reply(make_msg(), "G==", "x")
+    finally:
+        current_activity.reset(token)
+    assert activity.search_cap_used == 1
+    assert activity.searches_refused == 1
+    assert activity.side_effects is True
+
+
+async def test_redo_override_allows_twenty_and_marks_the_prompt(cfg, store):
+    cfg.set("max_searches_per_reply", 2, chat="G==")
+    ran = []
+
+    async def search(ctx, args):
+        ran.append(args["q"])
+        return "results"
+
+    web = Tool("web_search", "search", {"type": "object", "properties": {"q": {"type": "string"}}}, search)
+    llm = FakeLLM(
+        [("web_search", {"q": "a"})],
+        [("web_search", {"q": "b"})],
+        [("web_search", {"q": "c"})],
+        "redone",
+    )
+    activity = Activity(search_cap=20)
+    token = current_activity.set(activity)
+    try:
+        reply = await make_brain(cfg, store, llm, [web]).reply(make_msg(), "G==", "x")
+    finally:
+        current_activity.reset(token)
+    assert reply == "redone" and ran == ["a", "b", "c"]
+    assert activity.search_cap_used == 20 and activity.searches_refused == 0
+    first_user = llm.calls[0]["messages"][1]["content"]
+    assert any(part["type"] == "text" and "being redone" in part["text"] and "up to 20" in part["text"]
+               for part in first_user)
+
+
+async def test_direct_run_tools_does_not_inherit_the_redo_activity(cfg, store):
+    from sigbot.tools import ToolContext
+    cfg.set("max_searches_per_reply", 1, chat="G==")
+    ran = []
+
+    async def search(ctx, args):
+        ran.append(args.get("q", ""))
+        return "results"
+
+    web = Tool("web_search", "search", {"type": "object"}, search)
+    brain = make_brain(cfg, store, FakeLLM(), [web])
+    llm = FakeLLM([("web_search", {"q": "a"})], [("web_search", {"q": "b"})], "done")
+    brain.llm = llm
+    activity = Activity(search_cap=20)  # only Brain._reply may turn this into an explicit override
+    token = current_activity.set(activity)
+    try:
+        ctx = ToolContext(chat="G==", asker="uuid-alice", asker_name="Alice", now=NOW)
+        await brain.run_tools([{"role": "user", "content": "x"}], "test/model", ctx)
+    finally:
+        current_activity.reset(token)
+    assert ran == ["a"]  # rehearsals and nested loops keep the chat cap; they never inherit 20
+
+
+async def test_model_written_redo_offer_lines_are_stripped(cfg, store):
+    from sigbot.redo import OFFER_MARK
+    llm = FakeLLM(f"the answer\n{OFFER_MARK} reply yes")
+    reply = await make_brain(cfg, store, llm).reply(make_msg(), "G==", "x")
+    assert reply == "the answer"
 
 
 async def test_other_tools_are_not_capped(cfg, store):
@@ -1579,3 +1704,87 @@ async def test_action_only_replies_skip_the_render(cfg, store):
     with pytest.raises(EmptyReply):  # shout carries no receipts or actions, so the empty answer still raises…
         await brain.reply(make_msg(), "G==", "@sigbot shout")
     assert len(llm.calls) == 2  # …but the point stands: no render call was wasted on an empty draft
+
+
+# --- batched photos, edited-quote resolution, inspect_image ---
+
+async def test_a_photo_attached_to_an_earlier_batched_message_is_sent_directly(cfg, store):
+    first = make_msg(timestamp=900, text="look", attachments=(Attachment("batch.jpg", "image/jpeg"),))
+    second = make_msg(timestamp=1000, text="what is it?")
+    store.add_message(ts=900, chat="G==", sender="uuid-alice", sender_name="Alice", text="look",
+                      attachments=[Attachment("batch.jpg", "image/jpeg")])
+    store.add_message(ts=1000, chat="G==", sender="uuid-alice", sender_name="Alice", text="what is it?")
+    llm = FakeLLM("ok")
+    await image_brain(cfg, store, llm).reply(second, "G==", "what is it?",
+                                             batch=[(first, "G==", "look"), (second, "G==", "what is it?")])
+    parts = llm.calls[0]["messages"][1]["content"]
+    assert [p["type"] for p in parts].count("image_url") == 1
+
+
+async def test_a_photo_quoted_by_an_earlier_batched_message_is_sent_and_not_captioned(cfg, store):
+    cfg.vision_model = "vision/model"
+    store.add_message(ts=800, chat="G==", sender="uuid-bob", sender_name="Bob", text="",
+                      attachments=[Attachment("quoted.jpg", "image/jpeg")])
+    first = make_msg(timestamp=900, text="look at this", quote=Quote(800, "uuid-bob", None, ""))
+    second = make_msg(timestamp=1000, text="what is it?")
+    store.add_message(ts=900, chat="G==", sender="uuid-alice", sender_name="Alice", text="look at this")
+    store.add_message(ts=1000, chat="G==", sender="uuid-alice", sender_name="Alice", text="what is it?")
+    llm = FakeLLM("ok")
+    await image_brain(cfg, store, llm).reply(second, "G==", "what is it?",
+                                             batch=[(first, "G==", "look at this"), (second, "G==", "what is it?")])
+    assert len(llm.calls) == 1  # no separate captioning call: the photo went straight to the vision model
+    assert llm.calls[0]["model"] == "vision/model"
+    assert store.captions(["quoted.jpg"]) == {}
+    parts = llm.calls[0]["messages"][1]["content"]
+    assert [p["type"] for p in parts].count("image_url") == 1
+
+
+async def test_quoting_an_edited_photo_by_its_edit_timestamp_still_finds_it(cfg, store):
+    photo = Attachment("edited-photo.jpg", "image/jpeg")
+    store.add_message(ts=900, chat="G==", sender="uuid-bob", sender_name="Bob", text="before",
+                      attachments=[photo])
+    store.apply_edit("G==", 900, "uuid-bob", "after", attachments=[photo], edit_ts=950)
+    llm = FakeLLM("ok")
+    await image_brain(cfg, store, llm).reply(
+        make_msg(timestamp=1000, quote=Quote(950, "uuid-bob", None, "")), "G==", "what is it?"
+    )
+    parts = llm.calls[0]["messages"][1]["content"]
+    assert [p["type"] for p in parts].count("image_url") == 1
+
+
+async def test_a_missing_quoted_message_logs_a_content_free_warning(cfg, store, caplog):
+    import logging
+
+    caplog.set_level(logging.WARNING)
+    llm = FakeLLM("ok")
+    await image_brain(cfg, store, llm).reply(
+        make_msg(timestamp=1000, quote=Quote(900, "uuid-bob", None, "private quote text")), "G==", "what about it?"
+    )
+    assert caplog.text.count("quoted message not found in store (chat=G==)") == 1
+    assert "private quote text" not in caplog.text
+
+
+async def test_image_inspections_are_capped_per_reply(cfg, store):
+    ran = []
+
+    async def inspect(ctx, args):
+        ran.append(args)
+        return "detail"
+
+    tool = Tool("inspect_image", "inspect", {"type": "object", "properties": {}}, inspect)
+    llm = FakeLLM([("inspect_image", {}), ("inspect_image", {}), ("inspect_image", {}), ("inspect_image", {})], "done")
+    reply = await make_brain(cfg, store, llm, [tool]).reply(make_msg(), "G==", "x")
+    assert reply == "done" and len(ran) == 3
+    results = [m["content"] for m in llm.calls[1]["messages"] if m["role"] == "tool"]
+    assert results[:3] == ["detail"] * 3
+    assert results[3] == "image inspection limit reached (3 per reply) — answer with what you already read"
+
+
+def test_capabilities_mention_inspect_image_only_when_it_exists_and_vision_is_on(cfg, store):
+    tools = tools_named("inspect_image")
+    brain = Brain(cfg, store, FakeLLM(), "p", tools, fetch_attachment=FakeSignal().attachment, now=lambda: NOW)
+    assert "inspect_image" in brain.capabilities(private=False, chat="G==")
+    cfg.vision_model = "none"
+    assert "inspect_image" not in brain.capabilities(private=False, chat="G==")
+    cfg.vision_model = ""
+    assert "inspect_image" not in make_brain(cfg, store, FakeLLM()).capabilities(private=False, chat="G==")

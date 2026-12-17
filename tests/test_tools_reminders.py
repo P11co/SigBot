@@ -208,6 +208,35 @@ async def test_unknown_needs_are_refused(store):
     assert store.pending_reminders("G==") == []
 
 
+async def test_members_need_is_accepted_when_the_runner_has_group_members(store):
+    group_ctx = ToolContext("G==", "uuid-alice", "Alice", NOW, is_group=True)
+    tools = ToolRegistry(reminder_tools(store, task_tools=["group_members"]))
+    args = '{"when": "2026-10-28T18:02:00", "text": "pick a lucky member", "task": true, "needs": ["members"]}'
+    out = await tools.run("create_reminder", args, group_ctx)
+    assert out.startswith("task #1 set"), out
+    assert store.pending_reminders("G==")[0]["task"] == 1
+
+
+async def test_members_need_is_refused_without_the_tool_or_in_a_private_chat(store):
+    group_ctx = ToolContext("G==", "uuid-alice", "Alice", NOW, is_group=True)
+    args = '{"when": "2026-10-28T18:02:00", "text": "pick a lucky member", "task": true, "needs": ["members"]}'
+
+    without = ToolRegistry(reminder_tools(store, task_tools=["search_history"]))
+    out = await without.run("create_reminder", args, group_ctx)
+    assert "can't give a scheduled task 'members'" in out
+
+    with_tool = ToolRegistry(reminder_tools(store, task_tools=["group_members"]))
+    out = await with_tool.run("create_reminder", args, CTX)  # CTX is a private-chat context
+    assert out.startswith("error: a private chat has no member list")
+    assert store.pending_reminders("G==") == []
+
+
+def test_members_need_is_in_the_schema(store):
+    spec = ToolRegistry(reminder_tools(store, task_tools=["group_members"])).specs()[0]["function"]
+    assert "members" in spec["parameters"]["properties"]["needs"]["items"]["enum"]
+    assert "see who is in this group" in spec["parameters"]["properties"]["needs"]["description"]
+
+
 async def test_plain_reminder_says_it_only_posts_its_text_when_tasks_exist(store):
     tools = ToolRegistry(reminder_tools(store, task_tools=TASK_TOOLS))
     out = await tools.run("create_reminder", '{"when": "2026-10-30T18:00:00", "text": "book table"}', CTX)

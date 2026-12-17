@@ -40,21 +40,26 @@ sigbot   got it — I make it 84.60 total. even split, or who had what?
 | | How |
 |---|---|
 | 💬 **Ask anything** | `@sigbot …` in a served group (listed by id in `group_ids`), or reply to one of its messages (every reply is answered; an optional reply gate can skip ones that are only "lol"/"thanks"/emoji). In a private chat every message reaches it (only people on `dm_allowlist`). |
-| 📸 **Photos** | send or reply to a photo: `@sigbot what's this?`; earlier photos are remembered as one-line descriptions |
+| 📸 **Photos** | send or reply to a photo: `@sigbot what's this?`; earlier photos are remembered as one-line descriptions, and when one lacks detail the bot can re-open the original with a task-specific question (`inspect_image`) |
 | 📄 **Files** | PDFs (text layer, or scanned pages OCRed), Word/PowerPoint/Excel and common text/code files: `@sigbot summarize this` (≤ 10 MB); `read_file` reopens earlier ones |
 | 🎙️ **Voice and audio** | once you list `transcribe_models` (off by default): private voice notes are transcribed and answered; in groups voice notes are heard when sent to/replied to/quoted for the bot or needed in context. Audio files can be transcribed on request. Videos and unsupported files still get honest `[video]` / `[file: …]` notes |
-| 🔍 **Web search** | weather, news, opening hours, facts (Tavily or Brave, your pick; off unless both `SEARCH_PROVIDER` and a key are set; extra keys as fallbacks) |
+| 🔍 **Web search** | weather, news, opening hours, facts (Tavily or Brave, your pick; off unless both `SEARCH_PROVIDER` and a key are set; extra keys as fallbacks). Each chat chooses its own limit of 0–20 searches per reply with `/settings`; if a reply runs out, sigbot may offer one redo at up to 20, which the original asker accepts by replying "yes" within 10 minutes |
 | 🔗 **Links** | post a link and ask about it: `@sigbot summarize this`; it can open only links people posted in that chat, at most 3 per reply (Tavily Extract only, so it needs Tavily as the search provider; off by default) |
 | 🕰️ **Chat history** | "summarize what we said about Saturday", "what did I miss?", "find the café photo Sara sent" (quotes it) |
+| 👥 **Group roster** | "who's in this group?", "pick someone at random for the lucky draw" — names only, never phone numbers or internal ids; code makes random picks fairly |
 | 🧠 **Memory** | "remember Sara is vegetarian" → per-chat files (`MEMORY.md`, `people/`, `events/`), nightly journal (04:00 local time by default), every change kept in `.history/` |
 | ⏰ **Reminders** | one-off or repeating ("every weekday 8:30 …"); birthdays get a yearly 🎂 reminder. A reminder only posts its text |
-| 🗓️ **Scheduled jobs** | "every morning at 8, post the top headlines", "in 2 hours, check the weather at the trailhead": at that time the bot does the job and posts the result (`⏰ …`). A job can only search the web and read that chat's history and memory, so sigbot says up front when something can't be scheduled; ≤ 5 per chat, nothing more often than daily; 3 failed runs → one "couldn't do this scheduled task" line. `/tasks` lists them, `/cancel <id>` stops one (or just ask); one cancelled while it's running posts nothing |
+| 🗓️ **Scheduled jobs** | "every morning at 8, post the top headlines", "in 2 hours, check the weather at the trailhead": at that time the bot does the job and posts the result (`⏰ …`). A job can only search the web, read that chat's history, memory and poll results, and — in a group — see who's in it (names only), so sigbot says up front when something can't be scheduled; ≤ 5 per chat, nothing more often than daily; 3 failed runs → one "couldn't do this scheduled task" line. `/tasks` lists them, `/cancel <id>` stops one (or just ask); one cancelled while it's running posts nothing |
 | 📊 **Polls, reactions, pins** | "make a poll: hike or movie?", asks for poll results, reacts instead of "ok", "pin this"; reactions, edits, deletions, votes and link previews in the chat are reflected in history |
-| 🧾 **Split the bill** | receipt photo + "split this 3 ways": it reads the receipt back, asks who had what, then `split_bill` does exact maths |
+| 🧾 **Split the bill** | receipt photo + "split this 3 ways": it reads the receipt back, asks who had what, then `split_bill` does exact maths; a final total can also be divided equally without itemizing, with leftover cents distributed by code |
 | 🔊 **Voice replies** | `@sigbot voice …` (or "speak"; the trigger words are the `voice_words` setting): the answer as text + audio. Off until you list `voice_models`; speech comes from `LLM_BASE_URL`'s OpenAI-compatible `/audio/speech`, so that endpoint must offer it |
 | 🤔 **Hard questions** | once you list `think_models` or run the thinker container (off by default): the bot decides when tricky maths, logic or planning go to a stronger model (`think_hard`), whose answer arrives later as a reply |
 | 🎛️ **Models** | `/model` lists the models this chat can use, with the current one marked; anyone can switch them for that chat only: `/model <number>` (replies and photos), `/model think <number>` (think_hard), `/model voice <number>`, `/model reset`. From a private chat, a group's name after `/model` does the same to a group you're in (`/model pals`, `/model pals 2`, `/model pals reset`), and nothing is posted in the group. You add or remove choices live with `/admin settings` (`models`, `think_models`, `voice_models`); a chat whose pick was removed goes back to the default. Text-only models are marked "(text only)"; in a chat using one, photos are ignored and every reply to a photo says so |
 | ⌨️ **Commands** | `/help`, `/version`, `/privacy` (what the bot keeps and where it goes), `/usage` (this month's tokens and searches), `/model`, `/tasks` (what's scheduled in the chat, reminders and jobs, with their ids), `/cancel <id>` (cancels one; a repeating one stops for good), `/settings` and `/persona` (this chat's flavor); private chat only: `/link`, `/link <group>`, `/unlink <group>` (read-only access to a group's memory), `/model <group>` (a group's models). The bot handles commands itself, without the model |
+
+On OpenRouter, `/model` can also offer free text models with tool calling discovered from the endpoint's live `/models` catalogue: a numbered free section after the configured ones, ten per page (`/model page 2` for more). Picking one by number requires a fresh listing, so a changed list never silently remaps a choice onto a different model. The catalogue snapshot is stored in the bot's database, refreshed on demand and then every 50 minutes, and expires after an hour. If refresh fails or the snapshot expires, chats fall back to the configured models. Only models the catalogue explicitly marks as free are added automatically: "free text" means OpenRouter charges nothing for ordinary text use, not a quality or privacy guarantee. Operators can restrict chats to the configured `models` with `/admin settings set offer_free_models false`.
+
+When someone asks the bot how it works — which commands or settings exist, how reminders, memory, photos or search behave — it can look the answer up in its own operational guide (`lookup_help`) instead of guessing. For implementation questions it can quote a small set of reviewed excerpts of its own source (`inspect_source`) and cite the function and lines used. Those excerpts are treated as public, cover only reviewed topics such as bill rounding, photo routing and catalogue refresh, and never include settings values, logs, chat data, secrets or arbitrary files.
 
 While it works it shows "typing…", and after 12 s sends a short "on it" (e.g. "looking it up 🔎"). If something
 fails it says `request failed: <reason>`; if Signal rejects a reply, the bot retries once without the quote/attachment before giving up.
@@ -236,7 +241,7 @@ Signal ⇄ signal-cli-rest-api (Docker, json-rpc) ⇄ sigbot (Python, asyncio) �
   on the optional `thinker` container (Google's Antigravity CLI, needs your Google login; prompts go to
   Google) when you start it and set `THINK_URL`. With neither, the tool isn't offered.
 - Settings: `config.yaml` (see `config.example.yaml`), keys in `.env` (see `.env.example`). Tests:
-  `uv run pytest` (≈ 1,230, no network).
+  `uv run pytest` (≈ 1,660, no network).
 
 ## Docs
 
@@ -244,6 +249,7 @@ Signal ⇄ signal-cli-rest-api (Docker, json-rpc) ⇄ sigbot (Python, asyncio) �
 |---|---|
 | [docs/setup.md](docs/setup.md) | registering the bot's Signal account, finding your UUID, running in production, backups, watchdog |
 | [docs/signal-formatting.md](docs/signal-formatting.md) | what Signal can show (text styles, quotes, polls, attachments) and the formatting rules given to the model |
+| [CHANGELOG.md](CHANGELOG.md) | release notes and upgrade-relevant behavior changes |
 | [persona.md](persona.md) | the bot's personality (edit freely) |
 
 ## License

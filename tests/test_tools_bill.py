@@ -16,7 +16,7 @@ TAX_TIP = [{"name": "tax", "amount": "17.02", "split": "proportional"},
 
 def amounts(out):
     return {line.split(":")[0]: line.split(":")[1].split("—")[0].strip() for line in out.splitlines()
-            if line.split(":")[0] in PEOPLE + ["A", "B", "C"]}
+            if line.split(":")[0] in PEOPLE + ["A", "B", "C", "D", "E"]}
 
 
 def test_steakhouse_receipt_splits_exactly():
@@ -138,3 +138,58 @@ async def test_a_failed_call_leaves_no_figures():
     ctx = ToolContext("G==", "uuid-alice", "Alice", datetime(2026, 10, 28), is_group=True)
     await registry.run("split_bill", json.dumps({"people": PEOPLE, "items": []}), ctx)
     assert not ctx.bill  # errors raise inside split before figures exist
+
+
+# --- equal split: one final total divided exactly, without receipt items ---
+
+def test_equal_split_with_named_people_distributes_the_penny_remainder():
+    out, figures = split({"equal_split": True, "people": ["A", "B", "C", "D", "E"], "total": "$242.68"})
+    assert amounts(out) == {"A": "48.54", "B": "48.54", "C": "48.54", "D": "48.53", "E": "48.53"}
+    assert "A: 48.54 — equal share (1/5)" in out
+    assert "rounding: +0.01 to A, B, C so it adds up exactly" in out
+    assert figures["amounts"] == [("A", "48.54"), ("B", "48.54"), ("C", "48.54"), ("D", "48.53"), ("E", "48.53")]
+
+
+def test_equal_split_with_named_people_evenly():
+    out, _figures = split({"equal_split": True, "people": ["A", "B", "C", "D"], "total": "100"})
+    assert amounts(out) == {"A": "25.00", "B": "25.00", "C": "25.00", "D": "25.00"}
+    assert "rounding" not in out
+
+
+def test_equal_split_by_ways_renders_share_counts():
+    from sigbot.tools.bill import render_bill
+    out, figures = split({"equal_split": True, "ways": 5, "total": "242.68"})
+    assert "equal split (5 ways): 3 × 48.54, 2 × 48.53" in out
+    assert "total: 242.68" in out
+    assert "rounding: +0.01 to 3 of 5 shares so it adds up exactly" in out
+    assert render_bill(figures) == "🧾 3 × 48.54 · 2 × 48.53 · total 242.68"
+
+
+def test_equal_split_by_ways_evenly_has_no_rounding_note():
+    from sigbot.tools.bill import render_bill
+    out, figures = split({"equal_split": True, "ways": 4, "total": "100"})
+    assert "equal split (4 ways): 4 × 25.00" in out and "rounding" not in out
+    assert render_bill(figures) == "🧾 4 × 25.00 · total 100.00"
+
+
+@pytest.mark.parametrize("args, message", [
+    ({"equal_split": True, "ways": 2, "total": "10", "items": [{"name": "x", "price": "10"}]},
+     "pass either items or equal_split"),
+    ({"equal_split": True, "ways": 2, "total": "10", "charges": [{"name": "tip", "amount": "1", "split": "equal"}]},
+     "include tax/tip in total"),
+    ({"equal_split": True, "ways": 2}, "positive total"),
+    ({"equal_split": True, "ways": 2, "total": "0"}, "positive total"),
+    ({"equal_split": True, "total": "10"}, "either people"),
+    ({"equal_split": True, "ways": 1, "total": "10"}, "integer of 2 or more"),
+    ({"equal_split": True, "ways": True, "total": "10"}, "integer of 2 or more"),
+    ({"equal_split": True, "people": ["A", "B"], "ways": 3, "total": "10"}, "does not match"),
+    ({"equal_split": True, "people": ["A"], "total": "10"}, "two or more"),
+])
+def test_equal_split_refuses_bad_shapes(args, message):
+    with pytest.raises(ValueError, match=message):
+        split(args)
+
+
+def test_itemized_mode_still_requires_items():
+    with pytest.raises(ValueError, match="no items"):
+        split({"people": ["A", "B"], "items": []})

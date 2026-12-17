@@ -48,6 +48,8 @@ vision_model: ""
 # Replies and photos: models with tool calling (startup warns about any that can't); [] = no choice.
 # Text-only ones are fine: startup finds them, /model marks them, and a chat on one ignores photos and says so.
 models: []  # setup puts the chosen reply model here; add alternatives afterwards if you want them
+# On OpenRouter, /model may also offer free tool-calling text models discovered from the live catalogue.
+# This is on by default; turn it off live with /admin settings set offer_free_models false.
 # Models that can't see images. Found at startup from the provider's model list; list them here too in case
 # that check fails (a chat on one ignores photos and says so).
 text_only_models: []
@@ -110,7 +112,7 @@ memory_people_in_prompt: 20  # newest people/ files injected in full; older ones
 watchdog_heartbeat: data/heartbeat
 daily_cap: 200          # bot replies per day, all chats together
 max_tool_rounds: 5
-max_searches_per_reply: 2  # more searches get "answer with what you found"
+max_searches_per_reply: 2  # default cap per reply; each chat can tune 0-20 with /settings
 # Web search runs on keys from .env (SEARCH_PROVIDER, SEARCH_API_KEY …) — they seed the search_provider /
 # search_api_keys runtime settings on first boot and live in the database afterwards. Provider choice is
 # yours: "tavily" or "brave". With no keys, or keys but no provider, the bot simply can't search.

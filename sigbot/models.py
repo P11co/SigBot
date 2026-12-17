@@ -77,8 +77,9 @@ def _message(data: dict, env: dict) -> Message:
 
     quote = None
     if q := data.get("quote"):
+        raw_id = q.get("id")
         quote = Quote(
-            timestamp=q.get("id", 0),
+            timestamp=int(raw_id) if raw_id else 0,
             author_uuid=q.get("authorUuid"),
             author_number=q.get("authorNumber"),
             text=q.get("text") or "",

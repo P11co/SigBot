@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from sigbot import model_catalogue
+from sigbot.checks import model_sort_key
 from sigbot.config import Config
 from sigbot.store import Store
 
@@ -24,9 +26,22 @@ def thinker_configured(settings) -> bool:
 
 
 def offered(cfg: Config, kind: str) -> list[str]:
-    """What /model may pick for `kind`, in config order; an empty list means no choice."""
+    """What /model may pick for `kind`, in config order; an empty list means no choice. For "chat" the
+    configured models come first, then eligible free OpenRouter models from the shared catalogue
+    snapshot (newest snapshot wins ordering by model_sort_key; ids the operator configured always win
+    over a colliding catalogue id)."""
     if kind == "chat":
-        return list(cfg.models)
+        base = list(cfg.models)
+        seen = {m.casefold() for m in base}
+        extras = sorted(
+            (e for e in model_catalogue.entries(cfg).values()
+             if model_catalogue.eligible(cfg, e) and e.id.casefold() not in seen),
+            key=model_sort_key)
+        for e in extras:
+            if e.id.casefold() not in seen:
+                seen.add(e.id.casefold())
+                base.append(e.id)
+        return base
     if kind == "think":
         return list(cfg.think_models)
     return [m["model"] for m in cfg.voice_models]
@@ -40,8 +55,16 @@ def choice(cfg: Config, store: Store, chat: str | None, kind: str) -> str | None
 
 def ignores_photos(cfg: Config, model: str) -> bool:
     """A chat that picks `model` ignores photos because of it: it's text-only, it isn't the default, and no
-    vision_model is set (one would see the photos for it; "none" turns them off for every chat anyway)."""
-    return model in cfg.text_only_models and model != cfg.model and not cfg.vision_model
+    vision_model is set (one would see the photos for it; "none" turns them off for every chat anyway).
+    A discovered free model counts as text-only unless the catalogue explicitly says it sees images."""
+    if model == cfg.model or cfg.vision_model:
+        return False
+    if model in cfg.text_only_models:
+        return True
+    if model in (cfg.models or []):
+        return False
+    entry = model_catalogue.entries(cfg).get(model)
+    return entry is not None and entry.images is not True
 
 
 def chat_models(cfg: Config, store: Store, chat: str | None) -> tuple[str, str]:

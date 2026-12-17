@@ -1,6 +1,8 @@
+from pathlib import Path
+
 import pytest
 
-from sigbot.config import load_config
+from sigbot.config import SETUP_KEYS, load_config
 
 ENV = {
     "SIGNAL_API_URL": "http://signal",
@@ -9,6 +11,13 @@ ENV = {
     "LLM_BASE_URL": "http://llm",
     "LLM_API_KEY": "key",
 }
+
+
+def test_config_example_loads_for_setup():
+    """The file every install copies must never carry a runtime key the loader rejects."""
+    example = Path(__file__).resolve().parents[1] / "config.example.yaml"
+    cfg = load_config(example, {"SIGNAL_API_URL": "http://signal"}, optional=SETUP_KEYS)
+    assert cfg.signal_api_url == "http://signal"
 
 
 def test_merges_env_and_yaml_with_defaults(tmp_path):

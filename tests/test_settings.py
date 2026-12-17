@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 
 from sigbot.config import LEGACY_YAML_KEYS, Config
-from sigbot.settings import DEFINITIONS, LEGACY_KEYS, Settings, SettingsError
+from sigbot.settings import DEFINITIONS, LEGACY_KEYS, SEEDED_KEY, Settings, SettingsError
 from sigbot.store import Store
 
 
@@ -101,6 +101,35 @@ def test_layered_reads_chat_then_deployment_then_default(tmp_path):
     assert s.for_chat("G==").overnight_receipts is False
     s.reset("overnight_receipts")                       # deployment back to the default
     assert s.overnight_receipts is True
+
+
+def test_search_cap_is_layered_and_member_writable(tmp_path):
+    s = make_settings(tmp_path)
+    assert DEFINITIONS["max_searches_per_reply"].scope == "layered"
+    assert DEFINITIONS["max_searches_per_reply"].chat_writable is True
+    assert s.for_chat("G==").max_searches_per_reply == 2
+    s.set("max_searches_per_reply", 5)                 # the deployment-wide default
+    assert s.for_chat("G==").max_searches_per_reply == 5
+    s.set("max_searches_per_reply", 1, chat="G==")     # one chat's group-wide override
+    assert s.for_chat("G==").max_searches_per_reply == 1
+    assert s.for_chat("H==").max_searches_per_reply == 5
+    s.reset("max_searches_per_reply", chat="G==")
+    assert s.for_chat("G==").max_searches_per_reply == 5
+
+
+def test_search_cap_accepts_zero_to_twenty_for_every_writer(tmp_path):
+    s = make_settings(tmp_path)
+    for chat in (None, "G=="):
+        for good in (0, 20):
+            s.set("max_searches_per_reply", good, chat=chat)
+            actual = s.chat_value(chat, "max_searches_per_reply") if chat else s.max_searches_per_reply
+            assert actual == good
+        for bad in (-1, 21):
+            before = s.chat_value(chat, "max_searches_per_reply") if chat else s.max_searches_per_reply
+            with pytest.raises(SettingsError, match="0-20"):
+                s.set("max_searches_per_reply", bad, chat=chat)
+            after = s.chat_value(chat, "max_searches_per_reply") if chat else s.max_searches_per_reply
+            assert after == before
 
 
 def test_chat_scope_values_have_no_deployment_layer(tmp_path):
@@ -303,6 +332,24 @@ def test_legacy_values_validate_during_seeding(tmp_path):
     store2 = Store(str(tmp_path / "second.db"))
     assert Settings(store2, cfg).daily_cap == 42  # a well-formed one still lands
 
+    cfg.legacy.update({"daily_cap": 42, "max_searches_per_reply": 30})  # beyond the hard ceiling
+    store3 = Store(str(tmp_path / "third.db"))
+    assert Settings(store3, cfg).max_searches_per_reply == 2  # invalid legacy input keeps the default
+
+
+def test_a_stored_search_cap_above_twenty_is_clamped_once(tmp_path, caplog):
+    cfg = Config(signal_api_url="http://s", bot_number="1", bot_uuid="u",
+                 llm_base_url="http://l", llm_api_key="k", model="m")
+    cfg.persona_path = str(tmp_path / "persona.md")
+    store = Store(str(tmp_path / "clamped.db"))
+    store.write_setting("max_searches_per_reply", json.dumps(50))  # an old/raw deployment row
+    store.write_setting(SEEDED_KEY, json.dumps(True))              # from a database that had finished seeding
+    with caplog.at_level("WARNING"):
+        seeded = Settings(store, cfg)
+    assert seeded.max_searches_per_reply == 20
+    assert json.loads(store.read_setting("max_searches_per_reply")) == 20
+    assert "above the ceiling" in caplog.text and "G==" not in caplog.text
+
 
 def test_content_validation_rejects_bad_shapes(tmp_path):
     """Contents of lists/dicts validate, not just the container."""
@@ -494,3 +541,13 @@ def test_an_inert_yaml_key_still_loads(tmp_path):
     s = Settings(Store(":memory:"), raw)
     assert "cooldown_seconds" not in DEFINITIONS
     assert s.daily_cap == 200  # seeded normally; the inert key changed nothing
+
+
+def test_existing_voice_words_are_never_overwritten(tmp_path):
+    cfg = Config(signal_api_url="http://s", bot_number="1", bot_uuid="u",
+                 llm_base_url="http://l", llm_api_key="k", model="m")
+    store = Store(":memory:")
+    store.write_setting("_meta.seeded", "true")
+    store.write_setting("voice_words", json.dumps(["audio"]))
+    assert Settings(store, cfg).voice_words == ["audio"]
+    assert make_settings(tmp_path).voice_words == ["voice", "speak"]  # fresh installs keep the public default

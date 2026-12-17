@@ -22,6 +22,7 @@ from sigbot.hearing import Transcriber
 from sigbot.journal import Journal
 from sigbot.links import Links
 from sigbot.memory import MemoryStore, migrate_db_memories
+from sigbot import model_catalogue
 from sigbot.model_choice import THINK_MODEL_NAME, think_model
 from sigbot.onboarding import adopt_saved, blocker
 from sigbot.decisions import DecisionClient, decisions_url
@@ -31,6 +32,7 @@ from sigbot.reply_gate import ReplyGate
 from sigbot.heartbeat import Heartbeat
 from sigbot.models import Message, parse_envelope
 from sigbot.providers import build_llm, split
+from sigbot.redo import Offers
 from sigbot.router import Router
 from sigbot.scheduler import run_scheduler
 from sigbot.signal_client import SignalClient
@@ -42,6 +44,10 @@ from sigbot.tools.actions import action_tools
 from sigbot.tools.bill import bill_tools
 from sigbot.tools.catch_up import catch_up_tool
 from sigbot.tools.history import history_tools
+from sigbot.tools.inspect_image import inspect_image_tool
+from sigbot.tools.lookup_help import lookup_help_tool
+from sigbot.tools.inspect_source import inspect_source_tool
+from sigbot.tools.members import group_members_tool
 from sigbot.tools.memory import memory_tools
 from sigbot.tools.point_to import point_to_tool
 from sigbot.tools.read_file import read_file_tool
@@ -250,7 +256,8 @@ async def fetch_catalogue(
 
 async def fetch_catalogues(cfg, http: httpx.AsyncClient, env=os.environ) -> dict[str | None, Catalogue]:
     """Model lists by provider name (None = llm_base_url)."""
-    catalogues = {None: await fetch_catalogue(http, cfg.llm_base_url)}
+    key = getattr(cfg, "llm_api_key", "") if model_catalogue.enabled(cfg) else ""
+    catalogues = {None: await fetch_catalogue(http, cfg.llm_base_url, api_key=key)}
     for name, p in cfg.providers.items():
         catalogues[name] = await fetch_catalogue(http, p["base_url"], api_key=env.get(p.get("key_env", ""), ""))
     return catalogues
@@ -309,6 +316,8 @@ def build_tools(
 ) -> list[Tool]:
     """Tools for replies to messages (the nightly journal has its own: memory tools only)."""
     tools: list[Tool] = []
+    tools.append(lookup_help_tool(cfg, store))
+    tools.append(inspect_source_tool())
     tools += history_tools(store, transcriber, cfg.name_of, cfg=cfg)
     if llm is not None:  # catch_up summarises long stretches with extra model calls
         tools.append(catch_up_tool(store, llm, cfg, memory))
@@ -330,7 +339,8 @@ def build_tools(
     tools += memory_tools(memory, links)
     # create_reminder names the tools a task will have, so the model can say up front whether a job can
     # be scheduled. Derived by building the task toolset itself — a hand-filtered list drifts.
-    task_tool_objects = build_task_tools(cfg, store, web_http, memory)
+    task_tool_objects = build_task_tools(cfg, store, web_http, memory, signal)
+    tools.append(next(t for t in task_tool_objects if t.name == "group_members"))  # the same object tasks use
     task_names = [t.name for t in task_tool_objects]
     # A task is rehearsed the moment it's made — the asker sees whether it can work while they're
     # still there. The rehearsal runner shares nothing with the scheduler's but the store.
@@ -344,10 +354,12 @@ def build_tools(
         caption = Captioner(cfg, store, llm, signal.attachment) if llm is not None else None
         tools.append(point_to_tool(store, signal, cfg, caption, transcriber))
         tools.append(read_file_tool(store, signal.attachment, cfg, llm))
+        if llm is not None:
+            tools.append(inspect_image_tool(store, signal.attachment, cfg, llm))
     return tools
 
 
-def build_task_tools(cfg, store, web_http: httpx.AsyncClient, memory: MemoryStore) -> list[Tool]:
+def build_task_tools(cfg, store, web_http: httpx.AsyncClient, memory: MemoryStore, signal=None) -> list[Tool]:
     """What a scheduled task may use while it runs with nobody there (sigbot.tasks): lookups only, and
     memory tools without /link access, so it never reaches another chat."""
     tools = history_tools(store, name_of=cfg.name_of, cfg=cfg)
@@ -355,11 +367,13 @@ def build_task_tools(cfg, store, web_http: httpx.AsyncClient, memory: MemoryStor
         tools.append(web_search_tool(cfg, web_http))
     from sigbot.tools.actions import poll_results_tool
     tools.append(poll_results_tool(store, cfg.name_of))  # read-only: a task may report a tally, never close
+    tools.append(group_members_tool(cfg, store, signal))
     return tools + [t for t in memory_tools(memory) if t.name in TASK_TOOLS]
 
 
 def build_router(
-    cfg, store, llm, persona: str, signal: SignalClient, web_http: httpx.AsyncClient, memory: MemoryStore
+    cfg, store, llm, persona: str, signal: SignalClient, web_http: httpx.AsyncClient, memory: MemoryStore,
+    model_state=None,
 ) -> Router:
     links = Links(store, signal)
     thinker = Thinker(store, web_http, cfg, signal=signal, llm=llm) if (cfg.think_url or cfg.think_models) else None
@@ -374,7 +388,9 @@ def build_router(
     brain = Brain(cfg, store, llm, persona, tools, fetch_attachment=signal.attachment, memory=memory,
                   transcriber=transcriber, honesty=HonestyCheck(decisions, cfg))
     voice = Voice(llm, cfg)  # always built: whether voice is ON is a live read of voice_models
-    bot = Bot(cfg, store, signal, brain.reply, links, voice=voice)
+    offers = Offers(store, cfg)
+    bot = Bot(cfg, store, signal, brain.reply, links, voice=voice, model_http=web_http, model_state=model_state,
+              offers=offers)
     if thinker:
         thinker.say = bot.say  # think_hard answers arrive later, as replies to the request
         thinker.model_for = functools.partial(think_model, cfg, store)
@@ -382,7 +398,7 @@ def build_router(
     async def poster(chat: str, text: str) -> None:
         await timer_notice_poster(cfg, store, signal, chat, text)
     return Router(cfg, store, bot.handle, gate=gate, transcriber=transcriber, process_batch=bot.respond_batch,
-                  poster=poster)
+                  poster=poster, offers=offers)
 
 
 async def main() -> None:
@@ -406,19 +422,23 @@ async def main() -> None:
         httpx.AsyncClient(base_url=cfg.signal_api_url, timeout=60) as signal_http,
         httpx.AsyncClient(timeout=30) as web_http,
     ):
-        check_models(cfg, await fetch_catalogues(cfg, web_http))
+        catalogues = await fetch_catalogues(cfg, web_http)
+        check_models(cfg, catalogues)
+        model_state = model_catalogue.RefreshState()
+        if model_catalogue.enabled(cfg):  # seed the shared free-model snapshot for /model; never on opt-out
+            model_catalogue.remember(cfg, catalogues[None])
         signal = SignalClient(signal_http, cfg.bot_number)
         if cfg.get("operator") and cfg.get("operator") not in cfg.get("dm_allowlist"):
             log.warning("operator is not on dm_allowlist — its replies to notices would be dropped")
         await reconcile_once(cfg, store, memory, signal, int(time.time()), startup=True)
         if moved := migrate_db_memories(memory, cfg):  # group name is known now, for the folder name
             log.info("moved %d old memories into memory files", moved)
-        router = build_router(cfg, store, llm, persona, signal, web_http, memory)
+        router = build_router(cfg, store, llm, persona, signal, web_http, memory, model_state=model_state)
         from sigbot.version import VERSION
 
         log.info("sigbot %s running as %s with %s (photos: %s)", VERSION, cfg.bot_number, cfg.model, cfg.vision_model or cfg.model)
         journal = Journal(cfg, store, memory, llm)  # catches up now, then nightly at journal_hour
-        tasks = Tasks(cfg, store, llm, persona, build_task_tools(cfg, store, web_http, memory), memory)
+        tasks = Tasks(cfg, store, llm, persona, build_task_tools(cfg, store, web_http, memory, signal), memory)
         heartbeat = Heartbeat(cfg.watchdog_heartbeat) if cfg.watchdog_heartbeat else None
         if heartbeat is not None:
             heartbeat.beat_now()  # a missing file always means trouble, even before the first frame
@@ -426,6 +446,7 @@ async def main() -> None:
             pump(signal, router, heartbeat=heartbeat), console_pump(store, router),
             run_scheduler(cfg, store, signal, tasks.result),
             prune_loop(cfg, store), journal.run(), lifecycle_loop(cfg, store, memory, signal),
+            model_catalogue.refresh_loop(cfg, web_http, model_state),
         )
 
 

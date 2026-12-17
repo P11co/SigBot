@@ -202,3 +202,23 @@ def test_sigbot_chat_invalid_yaml_is_generic_and_never_echoes_secret_lines(tmp_p
     out = capsys.readouterr()
     assert "invalid YAML" in out.err
     assert "yaml-secret" not in out.err + out.out
+
+
+def test_help_lists_the_current_commands_and_not_the_removed_decide_commands(capsys):
+    import sys
+
+    import sigbot.cli as cli
+
+    argv = sys.argv
+    sys.argv = ["sigbot", "--help"]
+    try:
+        try:
+            cli.main()
+        except SystemExit as e:
+            assert e.code == 0
+    finally:
+        sys.argv = argv
+    out = capsys.readouterr().out
+    for command in ("setup", "chat", "evals", "models"):
+        assert command in out
+    assert "decide-batch" not in out and "decide" not in out

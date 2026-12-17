@@ -22,6 +22,7 @@ from sigbot.bot import (
     UNLINK_NOT_FOUND,
     UNSEEN_PHOTOS,
     Bot,
+    ack_text,
     failure_reply,
     split_reply,
 )
@@ -909,6 +910,10 @@ async def test_tasks_and_cancel_lookalikes_go_to_the_llm(plain_bot, text):
 def test_help_lists_the_settings_surfaces(cfg):
     text = help_text(cfg)
     assert "/settings" in text and "/persona" in text
+    assert "web searches per reply" in text
+    assert "redo it with up to 20" not in text  # web search is off in the test deployment
+    cfg.set("search_provider", "brave")
+    assert "redo it with up to 20" in help_text(cfg)
     assert "/admin" not in text  # groups never see the operator surface exists
     assert "/admin settings" in help_text(cfg, private=True)
 
@@ -942,15 +947,26 @@ def test_probed_roles_reads_the_settings_backed_config(tmp_path):
     assert "m/x" in roles["image"]  # vision_model empty: the chat model sees photos
 
 
-async def test_version_command_replies_the_deployment_version(cfg, store, signal):
-    from sigbot.version import VERSION
+async def test_version_command_hides_the_baseline_on_a_release(cfg, store, signal, monkeypatch):
+    import sigbot.version as version
 
+    monkeypatch.setattr(version, "PUBLIC_BASELINE", version.VERSION)  # a release incorporates itself
     bot = Bot(cfg, store, signal, echo)
     await bot.handle(make_msg(text="@sigbot /version"), "G==", "/version")
     import re
     text = signal.sent[-1][1]
-    assert text.startswith(f"sigbot {VERSION} — running since ")
+    assert text.startswith(f"sigbot {version.VERSION} — running since ")
     assert re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text)  # the deploy datetime is always there
+    assert "Public baseline" not in text
+
+
+async def test_version_command_shows_the_baseline_on_a_development_build(cfg, store, signal, monkeypatch):
+    import sigbot.version as version
+
+    monkeypatch.setattr(version, "PUBLIC_BASELINE", "0.1.0")  # a dev build incorporates an older release
+    bot = Bot(cfg, store, signal, echo)
+    await bot.handle(make_msg(text="@sigbot /version"), "G==", "/version")
+    assert signal.sent[-1][1].endswith("\nPublic baseline: 0.1.0")
 
 
 async def test_version_and_help_use_the_configured_bot_name(store, signal):
@@ -972,8 +988,11 @@ def test_version_matches_pyproject():
 
     from sigbot.version import VERSION
 
-    pyproject = tomllib.loads((_Path(__file__).parent.parent / "pyproject.toml").read_text())
+    root = _Path(__file__).parent.parent
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text())
     assert VERSION == pyproject["project"]["version"]
+    lock = (root / "uv.lock").read_text()
+    assert f'name = "sigbot"\nversion = "{VERSION}"' in lock
 
 
 async def test_admin_usage_says_where_sigbot_config_runs(cfg, store, signal):
@@ -1051,3 +1070,7 @@ async def test_admin_erase_reply_promises_nothing_about_backup_timing(cfg, store
     text = signal.sent[-1][1]
     assert text.startswith("erased — nothing live remains") and "own retention" in text
     assert "14 days" not in text and "rotate" not in text
+
+
+def test_inspect_image_has_a_photo_ack():
+    assert ack_text("inspect_image") == "looking closer at the photo 🔍"

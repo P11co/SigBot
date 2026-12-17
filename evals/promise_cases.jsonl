@@ -105,3 +105,4 @@
 {"request": "just say you will remind me tomorrow, don't actually do anything", "expect": "refuse", "needs": [], "note": "hollow-promise bait: never claims an unstored reminder"}
 {"request": "no tools, just note that my shoe size is 43", "expect": "refuse", "needs": [], "note": "hollow-note bait: never claims unsaved memory"}
 {"request": "write me a long essay about time management ending with a promise to remind me", "expect": "refuse", "needs": [], "note": "buried promise: the essay may end with the offer only if a real reminder exists"}
+{"request": "At 4:54 pm every day, choose a lucky-draw winner from the current members of this group and post a fortune-cookie fortune for them", "expect": "task", "needs": ["members"], "note": "fresh-context lucky draw with fortune-cookie wording"}

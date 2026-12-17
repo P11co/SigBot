@@ -25,7 +25,7 @@ from sigbot.tools import Tool, ToolContext, ToolRegistry
 
 log = logging.getLogger(__name__)
 
-TASK_TOOLS = ("search_history", "web_search", "memory_search", "memory_read", "poll_results")
+TASK_TOOLS = ("search_history", "web_search", "memory_search", "memory_read", "poll_results", "group_members")
 MAX_TRIES = 3  # runs of one occurrence before the chat is told it couldn't be done
 TIMEOUT = 300  # seconds for one run
 REHEARSE_TIMEOUT = 120  # a rehearsal rides on a live reply; it can't be allowed to hang it
